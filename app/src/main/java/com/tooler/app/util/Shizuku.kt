@@ -132,7 +132,6 @@ object ShizukuUtils {
         val errorOutput = (if (stderr.isNotEmpty()) stderr else stdout)
             .joinToString("\n")
             .takeLast(MAX_TAIL_CHARS)
-        Log.d(TAG, "$cleanCommand -> exit $exitCode:\n$errorOutput")
         return CommandOutcome(exitCode, errorOutput)
     }
 

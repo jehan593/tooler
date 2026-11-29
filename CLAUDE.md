@@ -9,12 +9,12 @@ leave out — none of them require root. Nord color palette, Martian Mono Nerd F
 UI (matches ownscreen/noter/linker's visual identity — see sibling repos at `../ownscreen`,
 `../noter`, `../linker`). Package `com.tooler.app`, minSdk 28.
 
-Currently ships six tiles: **Screenshot**, **Keep Screen On**, **Volume Mode** (cycles
-Normal/Vibrate/Silent), **Battery Charge Optimization** (toggles Adaptive Charging/Limit to 80% —
+Currently ships seven tiles: **Screenshot**, **Keep Screen On**, **Volume Mode** (cycles
+Normal/Vibrate/Mute), **Battery Charge Optimization** (toggles Adaptive Charging/Limit to 80% —
 deliberately no Off step), **Private DNS** (toggles Automatic/a hostname you've already set —
-deliberately no Off step either), **Lock Quick Settings** (hides the Quick Settings panel while the
-screen is locked — a Shizuku-powered tile, see its section below), plus one home-screen launcher
-shortcut: **Lock Screen** (no AppWidget — see Shortcuts below for why). On top of those, ten
+deliberately no Off step either), **Grayscale**, **Lock Quick Settings** (hides the Quick Settings
+panel while the screen is locked — a Shizuku-powered tile, see its section below), plus one
+home-screen launcher shortcut: **Lock Screen** (no AppWidget — see Shortcuts below for why). On top of those, ten
 user-configurable **Custom Quick Settings Tiles** slots run arbitrary shell commands through
 Shizuku (see "Custom tiles" below).
 
@@ -55,19 +55,25 @@ structurally has no live value that can be read back, which is an OS limitation,
 - The release build is minified (`isMinifyEnabled`), resource-shrunk (`isShrinkResources`), and
   ABI-filtered to `arm64-v8a`/`armeabi-v7a` (real phones only) — same lightest-possible-APK pass
   done for the sibling apps. No custom `proguard-rules.pro` keep rules are needed: every component
-  here (four `TileService`s, one `AccessibilityService`, one `Service`, one `BroadcastReceiver`,
-  plus the library's `rikka.shizuku.ShizukuProvider`) is manifest-declared, and AGP keeps those
-  automatically. `LockedQsReceiver` is deliberately NOT manifest-declared (dynamically registered —
-  see its section) and R8 keeps Shizuku accessed like any other library code, by consistent
-  renaming rather than reflection.
+  here (the built-in `TileService`s, ten custom tile service subclasses, one `AccessibilityService`,
+  one `Service`, one `BroadcastReceiver`, plus the library's `rikka.shizuku.ShizukuProvider`) is
+  manifest-declared, and AGP keeps those automatically. `LockedQsReceiver` is deliberately NOT
+  manifest-declared (dynamically registered — see its section) and R8 keeps Shizuku accessed like
+  any other library code, by consistent renaming rather than reflection.
 
 ## Why minSdk 28
 
 `AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT` — the mechanism the Screenshot tile depends on
 — was added in API 28 (Android 9). Rather than let that one tile silently no-op below API 28 while
-the other two work, the whole app's floor is set there. If a future tile needs to support older
+the others work, the whole app's floor is set there. If a future tile needs to support older
 devices, gate it explicitly with `Build.VERSION.SDK_INT` checks rather than lowering `minSdk` back
-down — Keep Screen On and Volume Mode don't need anything past API 26 on their own.
+down.
+
+The shade-collapse step is a separate constraint: `GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE` arrived
+in API 31, so API 28–30 use Shizuku's `cmd statusbar collapse` instead. Rooted devices can start
+Shizuku directly (including on boot); unrooted Android 9/10 need a computer over USB adb after each
+reboot, while Android 11 can use wireless debugging. That's a setup trade-off, not a reason to drop
+those devices — the tile shows a clear "Tap to set up" state instead of capturing the shade.
 
 `Tile.setSubtitle()` specifically is API 29+, one release past this app's own floor — every tile
 sets it through `util/TileCompat.kt`'s `setSubtitleCompat()` extension (a plain `SDK_INT >= Q`
@@ -103,17 +109,23 @@ shortcut (`shortcuts/LockScreenShortcutActivity.kt`, see "Shortcuts" below) call
 action, same service — adding a second no-op accessibility service just for one more global action
 would mean a second entry in Settings > Accessibility for no benefit.
 
-Before the actual capture, `onClick()` calls `performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)`
-(API 30+; a no-op below that) and waits `SHADE_COLLAPSE_DELAY_MS` (450ms) before firing
-`GLOBAL_ACTION_TAKE_SCREENSHOT` — otherwise the shade is still visibly mid-collapse (sometimes still
-blurred, on OEM skins that layer a blur transition on top of the plain collapse animation) in the
-resulting screenshot. Tune that constant up, not down, if a specific device still shows a remnant.
+Before the actual capture, `onClick()` collapses the shade and waits `SHADE_COLLAPSE_DELAY_MS`
+(450ms) before firing `GLOBAL_ACTION_TAKE_SCREENSHOT` — otherwise the shade is still visibly
+mid-collapse (sometimes still blurred, on OEM skins that layer a blur transition on top of the plain
+collapse animation) in the resulting screenshot. On API 31+ the collapse is
+`performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)` through the accessibility service;
+API 28–30 don't have that action, so it requires Shizuku and runs `cmd statusbar collapse` over the
+shell binder instead. Rooted devices can start Shizuku directly; unrooted Android 9/10 need adb
+after each reboot. If Shizuku isn't granted, the tile opens `MainActivity` for setup rather than
+taking a screenshot with the panel in it. Tune that constant up, not down, if a specific device
+still shows a remnant.
 
 Tile state stays `STATE_INACTIVE` (the plain, uncolored look) at all times — this is a momentary
 action with no "on" state to represent, so `STATE_ACTIVE` would misleadingly read as "currently on."
-Only the subtitle ("Tap to enable") signals the one thing worth flagging: whether the accessibility
-service still needs to be granted, checked live via `AccessibilityManager` in
-`util/PermissionStatus.kt` — never cached. `ScreenshotAccessibilityService` calls
+Only the subtitle flags setup: "Tap to enable" while the accessibility service is missing, "Tap to
+set up" while API 28–30 still need Shizuku. Both are live checks (`AccessibilityManager` in
+`util/PermissionStatus.kt`, `ShizukuUtils.isGranted()`), never cached; `MainActivity`'s Screenshot
+card shows the same Shizuku strip on API 28–30 only. `ScreenshotAccessibilityService` calls
 `TileService.requestListeningState()` on connect/disconnect so the tile redraws immediately after
 the user flips the Settings toggle, instead of waiting for the next time the QS panel opens.
 
@@ -146,35 +158,33 @@ On" card), requesting `POST_NOTIFICATIONS` first on API 33+ since without it the
 service's notification silently never shows (the service still runs either way — the permission
 only gates notification visibility, not the wake lock itself).
 
-### Volume Mode (`tiles/VolumeModeTileService.kt`, `tiles/RingerModeChangeReceiver.kt`)
+### Volume Mode (`tiles/VolumeModeTileService.kt`, `util/RingerMode.kt`)
 
-Cycles `AudioManager.ringerMode` Normal → Vibrate → Silent → Normal. Only the transition *into*
-Silent needs Do Not Disturb / Notification Policy access (`NotificationManager
-.isNotificationPolicyAccessGranted`) — Normal and Vibrate need nothing beyond what any app already
-has. If that access isn't granted yet, the tile opens
-`Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS` instead of changing the mode, mirroring the
-Screenshot tile's "tap to grant, don't silently fail" pattern.
+Cycles Normal → Vibrate → Mute → Normal, where Mute is `RINGER_MODE_SILENT`. On API 35+ Shizuku lets
+the tile use the phone's own Mute, matching the volume panel; older builds use the public
+`AudioManager` setter and need Do Not Disturb access. Every tile reads live state on
+`onStartListening()` and paints the intended state on tap via `BaseTileService.changeSetting`.
 
-**This never actually turns on Do Not Disturb.** `setRingerMode(RINGER_MODE_SILENT)` is the same
-call the system's own volume panel mute icon makes — it only silences ringer/notification sound and
-vibration; nothing about notification *visibility* changes (they still post, show in the shade, on
-the lock screen, everything). "Notification Policy Access" is just what Android calls the gate in
-front of that one API — this code never calls `NotificationManager.setInterruptionFilter()` or
-anything else that would actually suppress notifications. `MainActivity`'s copy for this card
-spells that distinction out explicitly since the permission name alone reads as scarier than the
-actual behavior.
+**Why the public setter is not enough (confirmed on a real device).** `AudioManager.ringerMode =
+RINGER_MODE_SILENT` goes through `setRingerModeExternal()`. AOSP's `ZenModeHelper` maps an external
+SILENT to Do Not Disturb and leaves the *internal* ringer mode as Vibrate when the device was in
+Vibrate — so the status bar shows a vibrate icon plus Do Not Disturb, while the system volume panel's
+Mute uses the phone's own Mute with no Do Not Disturb. The panel calls `setRingerModeInternal()`, which is gated by
+`STATUS_BAR_SERVICE` (a signature permission no normal app can hold, and `pm grant` cannot hand
+out). `cmd audio set-ringer-mode NORMAL|SILENT|VIBRATE` (added in API 35) is the shell-side
+equivalent: `AudioManagerShellCommand` calls `setRingerModeInternal()` as the shell user, which has
+that permission. `util/RingerMode.kt` runs that command through Shizuku on API 35+ and only falls
+back to the public setter if Shizuku isn't granted or the command fails. The tile's setup card
+offers Shizuku for the phone's own Mute on API 35+ and keeps Do Not Disturb access visible as the
+fallback whenever Shizuku isn't granted; on older builds Do Not Disturb access is the only route.
+The internal path never enables Do Not Disturb, and this app never calls
+`NotificationManager.setInterruptionFilter()` on either path.
 
 Unlike Screenshot, this tile always represents a real current state — Normal isn't "off" any more
-than Vibrate or Silent is, they're three positions of one switch — so `state` is unconditionally
-`Tile.STATE_ACTIVE`; only the icon and subtitle change between the three modes.
-
-Tile icon/subtitle are recomputed from `audioManager.ringerMode` on every `onStartListening()` and
-`onClick()` — never stored — so the tile can't drift out of sync with reality.
-`RingerModeChangeReceiver` is a **manifest-registered** (not dynamically registered — nothing needs
-to keep the process alive just to listen) `BroadcastReceiver` for
-`AudioManager.RINGER_MODE_CHANGED_ACTION`, whose only job is calling
-`TileService.requestListeningState()` so the tile catches up promptly when the ringer mode changes
-from hardware volume buttons or another app, not just from this tile's own clicks.
+than Vibrate or Mute is, they're three positions of one switch — so `state` is unconditionally
+`Tile.STATE_ACTIVE`; only the icon and subtitle change between the three modes. A dynamically
+registered `BroadcastReceiver` for `AudioManager.RINGER_MODE_CHANGED_ACTION` (only while the tile is
+listening) refreshes the tile when the mode changes from hardware volume buttons or another app.
 
 ### Battery Charge Optimization (`tiles/BatteryChargeTileService.kt`, `tiles/ChargeOptimization.kt`)
 
@@ -202,7 +212,7 @@ the binder), so no computer is needed once Shizuku is running, with a "Copy adb 
 `util/PermissionStatus.kt`'s `hasWriteSecureSettings()` before every write; if it's not granted the
 tile stays `STATE_INACTIVE` with a "Setup needed" subtitle and tapping opens `MainActivity` instead
 of touching Settings. Unlike Volume
-Mode's Normal/Vibrate/Silent, Off here reads as "optimization disabled" rather than an equally-valid
+Mode's Normal/Vibrate/Mute, Off here reads as "optimization disabled" rather than an equally-valid
 third state, so only Adaptive Charging/Limit to 80% paint the tile `Tile.STATE_ACTIVE`; Off and
 "Setup needed" both stay `STATE_INACTIVE`.
 
@@ -273,12 +283,14 @@ copy of app state: the moment it's saved, the single source of truth is the OS s
 for every other tile, and to change the hostname *later* the only path is Android's own Private DNS
 screen — Tooler always just follows whatever is currently saved there.
 
-### Lock Quick Settings (`tiles/LockedQsTileService.kt`, `tiles/LockedQsReceiver.kt`, `tiles/LockedQs.kt`, `util/Shizuku.kt`, `util/StatusBarFlags.kt`, `ToolerApp.kt`)
+### Lock Quick Settings (`tiles/LockedQsReceiver.kt`, `tiles/LockedQs.kt`, `util/Shizuku.kt`, `util/StatusBarFlags.kt`, `ToolerApp.kt`)
 
 Toggles whether the Quick Settings panel can be pulled down while the screen is locked: when
 enabled, `LockedQsReceiver` (dynamically registered — see below) listens for `ACTION_SCREEN_OFF`
 and runs `cmd statusbar send-disable-flag quick-settings`; on `ACTION_USER_PRESENT` it runs
-`cmd statusbar send-disable-flag none` to restore it. This is a direct port of essentials' "Disable
+`cmd statusbar send-disable-flag none` to restore it. The receiver is registered **only while the
+feature is on** — an always-on `SCREEN_OFF` receiver would wake this process on every screen cycle
+for something most users never enable. This is a direct port of essentials' "Disable
 Quick Settings on lock screen" feature and exists because recent Android builds (the `quick-settings`
 disable-flag reached AOSP in 2026) let the QS panel be pulled down from the lock screen by default —
 a privacy/accidental-tap hazard the stock OS offers no user setting for. On Android builds without
@@ -311,13 +323,16 @@ isn't installed from a store the app knows how to open (`moe.shizuku.privileged.
 tile has **no biometric confirmation step** (`LockScreenShortcutActivity` guarding, `TileAuthActivity`,
 etc.) — it's a plain toggle like every other tile here; the only "setup" gate is the Shizuku grant.
 
-**`LockedQsReceiver` is dynamically registered** — in `ToolerApp.onCreate`/`onTerminate` (with
-`Context.RECEIVER_EXPORTED` on API 33+, no flags below), not in the manifest — because
+**`LockedQsReceiver` is dynamically registered** — by `LockedQsReceiver.syncRegistration()` from
+`ToolerApp.onCreate`, the in-app toggle (`setLockedQsEnabled()`), and the Shizuku binder-reconnect
+listener, with `unregisterAll()` on `ToolerApp.onTerminate` — not in the manifest, because
 `ACTION_SCREEN_OFF` and `ACTION_USER_PRESENT` are protected broadcasts that manifest receivers
-stopped receiving on API 26+. The manifest entry for this receiver is deliberately absent; that's
-also the one `ComponentInfo` in this app that R8 doesn't keep by manifest reference, so its class
-name is obfuscated like any unreferenced code (harmless — dynamic registration is done by class
-reference in code, which stays consistent).
+stopped receiving on API 26+. `syncRegistration()` reads `LockedQsPrefs` and no-ops when the feature
+is off; `onReceive()` also ignores any broadcast that arrives after a late toggle-off. Registration
+uses `Context.RECEIVER_EXPORTED` on API 33+, no flags below. The manifest entry for this receiver is
+deliberately absent; that's also the one `ComponentInfo` in this app that R8 doesn't keep by manifest
+reference, so its class name is obfuscated like any unreferenced code (harmless — dynamic
+registration is done by class reference in code, which stays consistent).
 
 `util/StatusBarFlags.kt` mirrors the `StatusBarManager` disable-flag model with a per-requester map
 of requested flags (`requestDisable(requestId, flags)` / `requestRestore(requestId)`), converting
@@ -339,9 +354,11 @@ unconditionally sends `none` as a safety net so the panel can never be stuck dis
 
 **Caveat shared with essentials:** the receiver only fires while the process is alive. If Android has
 killed the app's process (see "Tile tap latency" above), an armed state has no listener until the
-user next opens the app or taps a tile — the QS panel is simply available during that window, never
-broken. This is inherent to the protected-broadcast dynamic-registration approach and is why the
-tile's text says "next time the screen locks," not "instantly."
+user next opens the app or taps a tile — `syncRegistration()` re-arms from `LockedQsPrefs` on that
+next process start, and the QS panel is simply available during the gap, never broken. The 500ms
+keyguard poll inside `reconcile()` only runs while armed. This is inherent to the
+protected-broadcast dynamic-registration approach and is why the tile's text says "next time the
+screen locks," not "instantly."
 
 ### Custom tiles (`customtiles/`, `customtiles/BaseCustomTileService.kt`, `customtiles/QsTilesActivity.kt`)
 
@@ -362,21 +379,23 @@ Why pre-declared slots instead of a single parametrized service or dynamic regis
 need a distinct `android.service.quicksettings` `<service>` per tile, and a `ComponentName`-based
 re-request (or manual QS edit) to appear on the panel — a single shared service can only ever host
 one tile. Contrast the dynamic-registration approach of `LockedQsReceiver`: that one works because a
-broadcast receiver has no UI surface the user curates. `ToolerApp` (the `Application`) calls
-`TileComponentManager.ensureAllEnabled()` on startup — `PackageManager.setComponentEnabledSetting`
-on each of the ten slot components (a normal app operation, no Shizuku needed) so every slot is
-user-pickable immediately instead of needing a reboot; an empty slot shows as "Tile N" until
-configured.
+broadcast receiver has no UI surface the user curates. `MainActivity.onCreate()` calls
+`TileComponentManager.ensureAllEnabled()` when the app is actually opened —
+`PackageManager.setComponentEnabledSetting` on each of the ten slot components (a normal app
+operation, no Shizuku needed) so every slot is user-pickable immediately instead of needing a reboot;
+doing it there rather than in `ToolerApp` keeps cold tile starts from paying ten package-manager
+lookups. An empty slot shows as "Tile N" until configured.
 
 Creation/editing happens in `QsTilesActivity` (a plain Compose one-screen Activity, no navigation):
 ten slots, each either empty, filled, or toggled on/off and showing its on-command in a monospace
 line with a button that fires it directly (a feature aShellYou also has, exposed without needing to
-expand the tile). The `TileEditorDialog` is the port of aShellYou's `CreateTileScreen` — name, icon
+expand the tile). The `TileEditorActivity` screen is the port of aShellYou's `CreateTileScreen` — name, icon
 picker, on/off toggle switch, **Initial state switch** (`isActive`, same as aShellYou), one or two
 commands, one or two subtitles. Saving persists the config, re-enables the slot component, fires
 Android's own "Add <label> tile to Quick Settings?" prompt (`TileComponentManager.promptAddTile`,
-`StatusBarManager.requestAddTileService`, API 33+ — pre-33 the enabled component just appears in the
-QS editor), and requests a tile repaint. On save, static tiles get `offCommand = ""` and `offSubtitle`
+`StatusBarManager.requestAddTileService`, API 33+ — below that there is no prompt, so `MainActivity`
+hides its add-to-panel buttons and shows a note telling users to add tiles from the QS editor), and
+requests a tile repaint. On save, static tiles get `offCommand = ""` and `offSubtitle`
 mirrored to `onSubtitle` — same as aShellYou's `toActiveState()`, so a static tile never displays a
 subtitle/command for a state it can't reach. Deleting a slot leaves its `<service>` manifest-declared
 but config-less — it just renders grey.
@@ -402,8 +421,8 @@ R8/proguard rules: the ten subclasses are manifest-declared, so AGP keeps them a
 
 ### Shared refresh pattern
 
-Three of the six tiles follow the same shape: **never persist state, always read the system live,
-and use `TileService.requestListeningState()` from whatever component changed that state
+Three of the built-in tiles follow the same shape: **never persist state, always read the system
+live, and use `TileService.requestListeningState()` from whatever component changed that state
 out-of-band** (the accessibility service, the keep-awake service, the ringer-mode receiver) so the
 tile catches up immediately instead of waiting for the QS panel to next be pulled down. Keep new
 tiles on this pattern unless, like Battery Charge Optimization and Lock Quick Settings, the platform
@@ -420,8 +439,11 @@ Two separate things affect how fast a tile responds, and only one of them is ful
   `<meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />`
   — this tells System UI the tap is a toggle, so it can animate the press/state change in its own
   process immediately instead of waiting on a Binder round-trip into ours before showing any
-  feedback at all. Combined with each tile's own optimistic state updates (see Keep Screen On
-  above), this is what "fast" looks like when our process is already warm.
+  feedback at all. Combined with each tile's optimistic state updates (Keep Screen On paints its
+  target directly; Battery Charge Optimization, Private DNS, and Grayscale paint their intended
+  state through `BaseTileService.changeSetting(..., optimistic)` while the write runs off-main),
+  this is what "fast" looks like when our process is already warm. The live `refresh()` after each
+  write remains the source of truth, so a failed write reverts the optimistic state.
 - **Not fully ours to fix:** if Android has killed the app's process for memory (it does this to
   every app, not just this one), the *first* tap after that has to wait for a fresh process to
   spin up before `onClick()` can run at all — a fixed cost of Zygote fork + class loading that's
@@ -530,3 +552,24 @@ purple-tinted defaults. Keep it in sync if the sibling apps' palette ever change
 Martian Mono Nerd Font ships as bundled `.ttf`s under `res/font/` (Regular + Medium — no bold
 anywhere in this app; license in `MARTIAN_MONO_LICENSE.txt` at repo root), applied via
 `ui/theme/Type.kt` exactly like the sibling apps.
+
+## Device verification
+
+There is no automated test suite, and Quick Settings tiles plus accessibility/DND grant flows
+can't be meaningfully exercised on an emulator. The APK is handed off for testing on a real
+device. Use these checks to confirm the app works:
+
+- Turn Grayscale on and off. Your previous color settings should come back when you turn it off.
+  Close Tooler completely and try again — the restore should still work.
+- Change your phone's color correction in Settings while Tooler is closed, then reopen the Quick
+  Settings panel. The tile should show the current state. If you manually pick a different color
+  mode, Tooler should leave that choice alone.
+- On Android 15+, cycle Volume Mode through Normal, Vibrate, and Mute. Set Mute from the system
+  volume panel too — both should match. Switching between modes from either place should stay in
+  sync. On Android 14 and below, do the same with Do Not Disturb access granted.
+- Close Tooler completely, then tap a tile from Quick Settings. The first tap may be slower while
+  the app restarts; later taps should be fast. Tiles show their intended state immediately and do
+  settings work in the background.
+- Turn the screen off and on with Lock Quick Settings enabled. The panel should stay hidden while
+  locked and reappear when you unlock. Test with fingerprint, face unlock, or your lock method.
+  Turn the feature off and back on to confirm it still works.
