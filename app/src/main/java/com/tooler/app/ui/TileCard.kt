@@ -62,6 +62,8 @@ fun TileCard(
     statusTone: StatusTone = StatusTone.NEUTRAL,
     description: String,
     permission: TilePermission? = null,
+    /** Extra setup rows, shown only while ungranted. */
+    extraPermissions: List<TilePermission> = emptyList(),
     addIcon: Int? = null,
     addDescription: String? = null,
     added: Boolean = false,
@@ -102,6 +104,9 @@ fun TileCard(
             )
             if (permission != null && !permission.granted) {
                 PermissionRow(permission)
+            }
+            extraPermissions.forEach { permission ->
+                if (!permission.granted) PermissionRow(permission)
             }
             HorizontalDivider(
                 color = colorScheme.outline.copy(alpha = 0.45f),

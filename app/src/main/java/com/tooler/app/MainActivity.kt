@@ -101,6 +101,8 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Repair custom-tile slots when the app opens, not on every cold tile-service start.
+        TileComponentManager.ensureAllEnabled(this)
 
         setContent {
             ToolerTheme {
@@ -136,6 +138,14 @@ class MainActivity : ComponentActivity() {
                 var privateDnsHostname by remember { mutableStateOf(currentPrivateDnsHostname(this)) }
                 var shizukuAvailable by remember { mutableStateOf(ShizukuUtils.isAvailable()) }
                 var shizukuGranted by remember { mutableStateOf(ShizukuUtils.isGranted()) }
+                // Shizuku lets API 35+ use the phone's own Mute; the older setter needs
+                // Do Not Disturb access for Mute.
+                val volumeSupportsInternalSetter = Build.VERSION.SDK_INT >= 35
+                val volumeExactMuteReady =
+                    volumeSupportsInternalSetter && shizukuAvailable && shizukuGranted
+                // API 31+ dismisses the shade through the accessibility service; API 28-30 need Shizuku.
+                val screenshotNeedsShizuku = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                val screenshotShizukuReady = !screenshotNeedsShizuku || (shizukuAvailable && shizukuGranted)
                 var lockedQsEnabled by remember { mutableStateOf(isLockedQsEnabled(this)) }
                 var customTileCount by remember { mutableStateOf(CustomTilePrefs.usedCount(this)) }
                 var shortcutPinned by remember { mutableStateOf(LockScreenShortcut.isPinned(this)) }
@@ -154,6 +164,9 @@ class MainActivity : ComponentActivity() {
                 val canPromptTileAdd: (ComponentName) -> Boolean = { component ->
                     Build.VERSION.SDK_INT >= 33 && !tileInPanel(component)
                 }
+                // Tile add prompt is API 33+; older versions use the Quick Settings editor.
+                val addPanelIcon: Int? =
+                    if (Build.VERSION.SDK_INT >= 33) R.drawable.ic_add else null
 
                 // Grants WRITE_SECURE_SETTINGS via Shizuku on a background thread; a refused grant
                 // just leaves the card in its setup-needed state.
@@ -187,6 +200,20 @@ class MainActivity : ComponentActivity() {
                         )
                     )
                 )
+                val screenshotShizukuPermission = TilePermission(
+                    label = "Shizuku",
+                    description = "Needed on Android 9–11 so screenshots don't include the panel.",
+                    granted = screenshotShizukuReady,
+                    actions = when {
+                        screenshotShizukuReady -> emptyList()
+                        !shizukuAvailable -> listOf(
+                            TilePermissionAction("Open Shizuku", { openShizuku(this@MainActivity) }, primary = true)
+                        )
+                        else -> listOf(
+                            TilePermissionAction("Grant access", { ShizukuUtils.requestPermission() }, primary = true)
+                        )
+                    }
+                )
                 val addWriteSecureSettingsPermission = TilePermission(
                     label = "WRITE_SECURE_SETTINGS",
                     description = "One-time shell grant for Battery Charge Optimization and Private " +
@@ -209,6 +236,37 @@ class MainActivity : ComponentActivity() {
                             onClick = { copyWriteSecureSettingsGrantCommand(this@MainActivity) }
                         )
                     )
+                )
+                val volumeDndPermission = TilePermission(
+                    label = "Do Not Disturb access",
+                    description = if (volumeSupportsInternalSetter) {
+                        "Fallback for Mute without Shizuku. Android may show a Do Not Disturb icon."
+                    } else {
+                        "Lets the tile switch to Mute. Android may show a Do Not Disturb icon."
+                    },
+                    granted = policyAccessGranted,
+                    actions = listOf(
+                        TilePermissionAction(
+                            label = "Grant access",
+                            onClick = {
+                                startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                            }
+                        )
+                    )
+                )
+                val volumeExactMuteShizukuPermission = TilePermission(
+                    label = "Shizuku",
+                    description = "Recommended: uses the phone's own Mute, just like the volume panel.",
+                    granted = volumeExactMuteReady,
+                    actions = when {
+                        volumeExactMuteReady -> emptyList()
+                        !shizukuAvailable -> listOf(
+                            TilePermissionAction("Open Shizuku", { openShizuku(this@MainActivity) }, primary = true)
+                        )
+                        else -> listOf(
+                            TilePermissionAction("Grant access", { ShizukuUtils.requestPermission() }, primary = true)
+                        )
+                    }
                 )
 
                 // Refreshes Shizuku state when the grant dialog closes; a fresh grant is followed
@@ -305,17 +363,35 @@ class MainActivity : ComponentActivity() {
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             item { SectionHeader("Quick Settings Tiles") }
+                            if (Build.VERSION.SDK_INT < 33) {
+                                item {
+                                    Text(
+                                        "Add tiles from the Quick Settings editor on this Android version.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
 
                             item {
                                 TileCard(
                                     title = "Screenshot",
                                     iconRes = R.drawable.ic_screenshot,
-                                    status = if (accessibilityEnabled) "Ready" else "Setup needed",
-                                    statusTone = if (accessibilityEnabled) StatusTone.SUCCESS else StatusTone.WARNING,
-description = "Take a screenshot from Quick Settings. The shade is hidden " +
-                        "first so it's not in the picture.",
+                                    status = if (accessibilityEnabled && screenshotShizukuReady) {
+                                        "Ready"
+                                    } else {
+                                        "Setup needed"
+                                    },
+                                    statusTone = if (accessibilityEnabled && screenshotShizukuReady) {
+                                        StatusTone.SUCCESS
+                                    } else {
+                                        StatusTone.WARNING
+                                    },
+                                    description = "Take a screenshot from Quick Settings. The shade is " +
+                                        "hidden first so it's not in the picture.",
                                     permission = addAccessibilityPermission,
-                                    addIcon = R.drawable.ic_add,
+                                    extraPermissions = listOf(screenshotShizukuPermission),
+                                    addIcon = addPanelIcon,
                                     addDescription = "Add to panel",
                                     added = tileInPanel(components[0]),
                                     onAdd = if (canPromptTileAdd(components[0])) {
@@ -338,7 +414,7 @@ description = "Take a screenshot from Quick Settings. The shade is hidden " +
                                     statusTone = if (keepAwakeOn) StatusTone.SUCCESS else StatusTone.NEUTRAL,
                                     description = "Keep the screen awake until you turn it off.",
                                     permission = notificationPermission,
-                                    addIcon = R.drawable.ic_add,
+                                    addIcon = addPanelIcon,
                                     addDescription = "Add to panel",
                                     added = tileInPanel(components[1]),
                                     onAdd = if (canPromptTileAdd(components[1])) {
@@ -358,30 +434,36 @@ description = "Take a screenshot from Quick Settings. The shade is hidden " +
                                     title = "Volume Mode",
                                     iconRes = when (ringerMode) {
                                         "Vibrate" -> R.drawable.ic_volume_vibrate
-                                        "Silent" -> R.drawable.ic_volume_silent
+                                        "Mute" -> R.drawable.ic_volume_silent
                                         else -> R.drawable.ic_volume_normal
                                     },
                                     status = ringerMode,
-                                    description = if (policyAccessGranted) {
-                                        "Cycle Normal, Vibrate, and Silent. Same as the mute icon — " +
-                                            "only sound and vibration change."
-                                    } else {
-                                        "Silent mode needs a one-time permission."
+                                    description = when {
+                                        volumeExactMuteReady ->
+                                            "Cycle Normal, Vibrate, and Mute. Shizuku is ready, so " +
+                                                "Mute uses the phone's own Mute."
+                                        volumeSupportsInternalSetter ->
+                                            "Cycle Normal, Vibrate, and Mute. Shizuku lets Mute use " +
+                                                "the phone's own Mute; without it, Mute needs " +
+                                                "Do Not Disturb access."
+                                        policyAccessGranted ->
+                                            "Cycle Normal, Vibrate, and Mute. Android may show a " +
+                                                "Do Not Disturb icon on older versions."
+                                        else -> "Mute needs a one-time permission."
                                     },
-                                    permission = TilePermission(
-                                        label = "Do Not Disturb access",
-                                        description = "Lets the tile switch to Silent.",
-                                        granted = policyAccessGranted,
-                                        actions = listOf(
-                                            TilePermissionAction(
-                                                label = "Grant access",
-                                                onClick = {
-                                                    startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-                                                }
-                                            )
-                                        )
-                                    ),
-                                    addIcon = R.drawable.ic_add,
+                                    permission = when {
+                                        volumeSupportsInternalSetter && !volumeExactMuteReady ->
+                                            volumeExactMuteShizukuPermission
+                                        policyAccessGranted -> null
+                                        else -> volumeDndPermission
+                                    },
+                                    extraPermissions = when {
+                                        volumeSupportsInternalSetter &&
+                                            !volumeExactMuteReady &&
+                                            !policyAccessGranted -> listOf(volumeDndPermission)
+                                        else -> emptyList()
+                                    },
+                                    addIcon = addPanelIcon,
                                     addDescription = "Add to panel",
                                     added = tileInPanel(components[2]),
                                     onAdd = if (canPromptTileAdd(components[2])) {
@@ -391,7 +473,7 @@ description = "Take a screenshot from Quick Settings. The shade is hidden " +
                                                 "Volume Mode",
                                                 when (ringerMode) {
                                                     "Vibrate" -> R.drawable.ic_volume_vibrate
-                                                    "Silent" -> R.drawable.ic_volume_silent
+                                                    "Mute" -> R.drawable.ic_volume_silent
                                                     else -> R.drawable.ic_volume_normal
                                                 }
                                             )
@@ -421,7 +503,7 @@ description = "Take a screenshot from Quick Settings. The shade is hidden " +
                                             "with Shizuku, or copy an adb command."
                                     },
                                     permission = addWriteSecureSettingsPermission,
-                                    addIcon = R.drawable.ic_add,
+                                    addIcon = addPanelIcon,
                                     addDescription = "Add to panel",
                                     added = tileInPanel(components[3]),
                                     onAdd = if (canPromptTileAdd(components[3])) {
@@ -450,7 +532,7 @@ description = "Take a screenshot from Quick Settings. The shade is hidden " +
                                         description = "Needs the same one-time grant as Battery Charge " +
                                             "Optimization.",
                                         permission = addWriteSecureSettingsPermission,
-                                        addIcon = R.drawable.ic_add,
+                                        addIcon = addPanelIcon,
                                         addDescription = "Add to panel",
                                         added = tileInPanel(components[4]),
                                         onAdd = if (canPromptTileAdd(components[4])) {
@@ -487,7 +569,7 @@ description = "Take a screenshot from Quick Settings. The shade is hidden " +
                                         },
                                         description = "Switch between Automatic and " +
                                             "\"$privateDnsHostname\".",
-                                        addIcon = R.drawable.ic_add,
+                                        addIcon = addPanelIcon,
                                         addDescription = "Add to panel",
                                         added = tileInPanel(components[4]),
                                         onAdd = if (canPromptTileAdd(components[4])) {
@@ -510,7 +592,7 @@ description = "Take a screenshot from Quick Settings. The shade is hidden " +
                                     status = if (!writeSecureSettingsGranted) "Setup needed" else if (grayscaleOn) "On" else "Off",
                                     description = "Temporarily use grayscale, then restore your previous color correction settings.",
                                     permission = addWriteSecureSettingsPermission,
-                                    addIcon = R.drawable.ic_add,
+                                    addIcon = addPanelIcon,
                                     addDescription = "Add to panel",
                                     added = tileInPanel(components[5]),
                                     onAdd = if (canPromptTileAdd(components[5])) {
@@ -614,7 +696,7 @@ description = "Take a screenshot from Quick Settings. The shade is hidden " +
         val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         return when (audioManager.ringerMode) {
             AudioManager.RINGER_MODE_VIBRATE -> "Vibrate"
-            AudioManager.RINGER_MODE_SILENT -> "Silent"
+            AudioManager.RINGER_MODE_SILENT -> "Mute"
             else -> "Normal"
         }
     }
