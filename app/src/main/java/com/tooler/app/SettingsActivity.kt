@@ -167,8 +167,8 @@ class SettingsActivity : ComponentActivity() {
                                     title = "Do Not Disturb access",
                                     iconRes = R.drawable.ic_volume_normal,
                                     granted = policyAccessGranted,
-                                    description = "Lets the Volume Mode tile switch to Silent. " +
-                                        "Notifications keep showing.",
+                                    description = "Lets the Volume Mode tile switch to Mute. " +
+                                        "Android may show a Do Not Disturb icon.",
                                     actionLabel = if (policyAccessGranted) null else "Open settings",
                                     onAction = if (policyAccessGranted) null else {
                                         { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }

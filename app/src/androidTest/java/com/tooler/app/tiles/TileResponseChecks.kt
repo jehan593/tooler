@@ -90,9 +90,9 @@ open class TileResponseChecks : Instrumentation() {
             SystemClock.sleep(1200)
             checkCase("Volume manual Normal") { audio.ringerMode = 2; expectTile(volume, "Normal") }
             checkCase("Volume tap Vibrate") { click(volume); expectTile(volume, "Vibrate"); check(audio.ringerMode == 1) }
-            checkCase("Volume tap Silent") { click(volume); expectTile(volume, "Silent"); check(audio.ringerMode == 0) }
+            checkCase("Volume tap Mute") { click(volume); expectTile(volume, "Mute"); check(audio.ringerMode == 0) }
             checkCase("Volume tap Normal") { click(volume); expectTile(volume, "Normal"); check(audio.ringerMode == 2) }
-            for ((mode, label) in listOf(1 to "Vibrate", 0 to "Silent", 2 to "Normal")) {
+            for ((mode, label) in listOf(1 to "Vibrate", 0 to "Mute", 2 to "Normal")) {
                 checkCase("Volume external $label") { audio.ringerMode = mode; expectTile(volume, label) }
             }
             show(grayscale)

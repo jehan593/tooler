@@ -13,6 +13,8 @@ import android.os.Build
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import com.tooler.app.R
+import com.tooler.app.util.RingerMode
+import com.tooler.app.util.ShizukuUtils
 import com.tooler.app.util.hasNotificationPolicyAccess
 import com.tooler.app.util.setSubtitleCompat
 import com.tooler.app.util.StatusNotifier
@@ -42,26 +44,32 @@ class VolumeModeTileService : BaseTileService() {
 
     override fun onClick() {
         super.onClick()
-        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val next = when (audioManager.ringerMode) {
-            AudioManager.RINGER_MODE_NORMAL -> AudioManager.RINGER_MODE_VIBRATE
-            AudioManager.RINGER_MODE_VIBRATE -> AudioManager.RINGER_MODE_SILENT
-            else -> AudioManager.RINGER_MODE_NORMAL
-        }
-        // Entering or leaving Silent can change DND and require policy access.
-        if ((next == AudioManager.RINGER_MODE_SILENT ||
-                audioManager.ringerMode == AudioManager.RINGER_MODE_SILENT) &&
-            !hasNotificationPolicyAccess(this)) {
+        val current = RingerMode.current(this)
+        val next = nextMode(current)
+        val internalPathAvailable = Build.VERSION.SDK_INT >= 35 && ShizukuUtils.isGranted()
+        // Only the older path needs Do Not Disturb access; don't send users there unnecessarily.
+        if (!internalPathAvailable &&
+            (next == AudioManager.RINGER_MODE_SILENT || current == AudioManager.RINGER_MODE_SILENT) &&
+            !hasNotificationPolicyAccess(this)
+        ) {
             openNotificationPolicySettings()
-        } else {
-            try {
-                audioManager.ringerMode = next
-                StatusNotifier.notifyChanged()
-            } catch (_: SecurityException) {
-                openNotificationPolicySettings()
-            }
+            return
         }
-        refresh()
+        changeSetting(
+            { RingerMode.set(applicationContext, next) != RingerMode.Result.BLOCKED },
+            { success ->
+                if (!success) android.widget.Toast.makeText(
+                    this, "Could not change sound mode", android.widget.Toast.LENGTH_SHORT
+                ).show()
+            },
+            { paint(next) },
+        )
+    }
+
+    private fun nextMode(current: Int): Int = when (current) {
+        AudioManager.RINGER_MODE_NORMAL -> AudioManager.RINGER_MODE_VIBRATE
+        AudioManager.RINGER_MODE_VIBRATE -> AudioManager.RINGER_MODE_SILENT
+        else -> AudioManager.RINGER_MODE_NORMAL
     }
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
@@ -76,17 +84,18 @@ class VolumeModeTileService : BaseTileService() {
         }
     }
 
-    override fun refresh() {
-        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    override fun refresh() = paint(RingerMode.current(this))
+
+    private fun paint(mode: Int) {
         qsTile?.apply {
-            val (iconRes, label) = when (audioManager.ringerMode) {
+            val (iconRes, label) = when (mode) {
                 AudioManager.RINGER_MODE_VIBRATE -> R.drawable.ic_volume_vibrate to "Vibrate"
-                AudioManager.RINGER_MODE_SILENT -> R.drawable.ic_volume_silent to "Silent"
+                AudioManager.RINGER_MODE_SILENT -> R.drawable.ic_volume_silent to "Mute"
                 else -> R.drawable.ic_volume_normal to "Normal"
             }
             icon = Icon.createWithResource(this@VolumeModeTileService, iconRes)
             setSubtitleCompat(label)
-            // Three positions of one switch — always STATE_ACTIVE, matching that. Not "on" vs "off".
+            // Three positions of one switch — always STATE_ACTIVE. Not "on" vs "off".
             state = Tile.STATE_ACTIVE
             updateTile()
         }
