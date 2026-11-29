@@ -11,8 +11,9 @@ android {
     defaultConfig {
         applicationId = "com.tooler.app"
         // The screenshot tile relies on AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT, added
-        // in API 28 (Android 9) — the whole app is gated to that floor rather than letting one tile
-        // silently no-op on older devices.
+        // in API 28 (Android 9) — the whole app is gated to that floor rather than letting that one
+        // tile silently no-op on older devices. On API 28-30 the shade collapse needs Shizuku;
+        // rooted devices can start it directly, unrooted ones need adb after each reboot.
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "com.tooler.app.tiles.DeviceChecks"
