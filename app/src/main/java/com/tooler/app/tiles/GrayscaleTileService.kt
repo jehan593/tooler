@@ -65,6 +65,8 @@ class GrayscaleTileService : BaseTileService() {
             return
         }
         changing = true
+        val turningOn = !Grayscale.read(this).isGrayscale
+        paintGrayscale(turningOn, granted = true)
         worker.execute {
             val success = Grayscale.toggle(applicationContext)
             mainHandler.post {
@@ -83,13 +85,16 @@ class GrayscaleTileService : BaseTileService() {
         val active = Grayscale.read(this).isGrayscale
         // Run persistence off the main thread, serialized with toggles; reconcile reads live state.
         worker.execute { Grayscale.reconcile(applicationContext) }
+        paintGrayscale(active, hasWriteSecureSettings(this))
+        StatusNotifier.notifyChanged()
+    }
+
+    private fun paintGrayscale(active: Boolean, granted: Boolean) {
         qsTile?.apply {
             icon = Icon.createWithResource(this@GrayscaleTileService, R.drawable.ic_grayscale)
             state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-            setSubtitleCompat(if (!hasWriteSecureSettings(this@GrayscaleTileService)) "Setup needed"
-                else if (active) "On" else "Off")
+            setSubtitleCompat(if (!granted) "Setup needed" else if (active) "On" else "Off")
             updateTile()
         }
-        StatusNotifier.notifyChanged()
     }
 }

@@ -28,13 +28,21 @@ abstract class BaseTileService : TileService() {
         settingsObserved = false
     }
 
-    /** Settings-provider IPC must not stall the shared main thread or other tile callbacks. */
-    protected fun changeSetting(action: () -> Boolean, completed: (Boolean) -> Unit) {
+    /** Runs a settings write off the main thread; [optimistic] paints the intended state immediately. */
+    protected fun changeSetting(
+        action: () -> Boolean,
+        completed: (Boolean) -> Unit,
+        optimistic: (() -> Unit)? = null,
+    ) {
         if (settingChangePending) return
         settingChangePending = true
-        qsTile?.apply {
-            setSubtitleCompat("Updating…")
-            updateTile()
+        if (optimistic != null) {
+            optimistic()
+        } else {
+            qsTile?.apply {
+                setSubtitleCompat("Updating…")
+                updateTile()
+            }
         }
         val worker = settingsWorker ?: java.util.concurrent.Executors.newSingleThreadExecutor()
             .also { settingsWorker = it }

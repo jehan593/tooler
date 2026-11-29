@@ -35,9 +35,14 @@ class BatteryChargeTileService : BaseTileService() {
     override fun onClick() {
         super.onClick()
         if (hasWriteSecureSettings(this)) {
-            changeSetting({ advanceChargingMode(applicationContext) }) { success ->
-                if (!success) android.widget.Toast.makeText(this, "Could not change charging mode", android.widget.Toast.LENGTH_SHORT).show()
-            }
+            val optimisticMode = nextChargingMode(lastKnownChargingMode(this))
+            changeSetting(
+                { advanceChargingMode(applicationContext) },
+                { success ->
+                    if (!success) android.widget.Toast.makeText(this, "Could not change charging mode", android.widget.Toast.LENGTH_SHORT).show()
+                },
+                { renderChargingMode(optimisticMode) },
+            )
             return
         } else {
             openAppForSetup()
@@ -65,15 +70,20 @@ class BatteryChargeTileService : BaseTileService() {
     }
 
     private fun renderState() {
+        val mode = if (hasWriteSecureSettings(this)) lastKnownChargingMode(this) else null
+        renderChargingMode(mode)
+    }
+
+    /** `null` shows the setup-needed state. */
+    private fun renderChargingMode(mode: ChargingMode?) {
         qsTile?.apply {
-            if (!hasWriteSecureSettings(this@BatteryChargeTileService)) {
+            if (mode == null) {
                 state = Tile.STATE_INACTIVE
                 icon = Icon.createWithResource(this@BatteryChargeTileService, R.drawable.ic_battery_off)
                 setSubtitleCompat("Setup needed")
                 updateTile()
                 return
             }
-            val mode = lastKnownChargingMode(this@BatteryChargeTileService)
             val (iconRes, label) = when (mode) {
                 ChargingMode.OFF -> R.drawable.ic_battery_off to "Off"
                 ChargingMode.ADAPTIVE -> R.drawable.ic_battery_adaptive to "Adaptive Charging"

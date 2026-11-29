@@ -48,9 +48,13 @@ class PrivateDnsTileService : BaseTileService() {
     override fun onClick() {
         super.onClick()
         if (hasWriteSecureSettings(this)) {
-            changeSetting({ togglePrivateDnsMode(applicationContext) }) { success ->
-                if (!success) openAppForSetup()
-            }
+            val hostname = currentPrivateDnsHostname(this)
+            val targetMode = nextPrivateDnsMode(this) ?: PrivateDnsMode.AUTO
+            changeSetting(
+                { togglePrivateDnsMode(applicationContext) },
+                { success -> if (!success) openAppForSetup() },
+                { renderPrivateDns(targetMode, hostname) },
+            )
             return
         } else {
             openAppForSetup()
@@ -71,16 +75,22 @@ class PrivateDnsTileService : BaseTileService() {
     }
 
     override fun refresh() {
+        val granted = hasWriteSecureSettings(this)
+        val mode = if (granted) currentPrivateDnsMode(this) else PrivateDnsMode.OFF
+        val hostname = if (granted) currentPrivateDnsHostname(this) else null
+        renderPrivateDns(if (granted) mode else null, hostname)
+    }
+
+    /** `null` shows the setup-needed state. */
+    private fun renderPrivateDns(mode: PrivateDnsMode?, hostname: String?) {
         qsTile?.apply {
-            if (!hasWriteSecureSettings(this@PrivateDnsTileService)) {
+            if (mode == null) {
                 state = Tile.STATE_INACTIVE
                 icon = Icon.createWithResource(this@PrivateDnsTileService, R.drawable.ic_dns_off)
                 setSubtitleCompat("Setup needed")
                 updateTile()
                 return
             }
-            val mode = currentPrivateDnsMode(this@PrivateDnsTileService)
-            val hostname = currentPrivateDnsHostname(this@PrivateDnsTileService)
             when (mode) {
                 PrivateDnsMode.HOSTNAME -> {
                     icon = Icon.createWithResource(this@PrivateDnsTileService, R.drawable.ic_dns_on)

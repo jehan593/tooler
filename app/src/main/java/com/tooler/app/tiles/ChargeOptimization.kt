@@ -61,6 +61,13 @@ fun syncChargingMode(context: Context): ChargingMode {
     return live ?: ChargingModePrefs.read(context)
 }
 
+/** The next mode for one tap. */
+fun nextChargingMode(current: ChargingMode): ChargingMode = when (current) {
+    ChargingMode.OFF -> ChargingMode.ADAPTIVE
+    ChargingMode.ADAPTIVE -> ChargingMode.LIMIT_80
+    ChargingMode.LIMIT_80 -> ChargingMode.ADAPTIVE
+}
+
 /**
  * Cycles Adaptive Charging <-> Limit to 80%, writing the two keys in the same per-transition order
  * as [TebbeUbben/ChargeQuickTile](https://github.com/TebbeUbben/ChargeQuickTile). Off is never a
@@ -69,11 +76,7 @@ fun syncChargingMode(context: Context): ChargingMode {
  */
 fun advanceChargingMode(context: Context): Boolean {
     val contentResolver: ContentResolver = context.contentResolver
-    val next = when (syncChargingMode(context)) {
-        ChargingMode.OFF -> ChargingMode.ADAPTIVE
-        ChargingMode.ADAPTIVE -> ChargingMode.LIMIT_80
-        ChargingMode.LIMIT_80 -> ChargingMode.ADAPTIVE
-    }
+    val next = nextChargingMode(syncChargingMode(context))
     return try {
         when (next) {
             ChargingMode.ADAPTIVE -> {

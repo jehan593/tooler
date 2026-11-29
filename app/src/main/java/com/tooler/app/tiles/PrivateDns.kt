@@ -29,6 +29,13 @@ fun currentPrivateDnsMode(context: Context): PrivateDnsMode {
 fun currentPrivateDnsHostname(context: Context): String? =
     Settings.Global.getString(context.contentResolver, PRIVATE_DNS_SPECIFIER)?.trim()?.takeIf { it.isNotEmpty() }
 
+/** The next mode for one tap; `null` means no hostname is saved yet. */
+fun nextPrivateDnsMode(context: Context): PrivateDnsMode? = when (currentPrivateDnsMode(context)) {
+    PrivateDnsMode.AUTO ->
+        if (currentPrivateDnsHostname(context) == null) null else PrivateDnsMode.HOSTNAME
+    else -> PrivateDnsMode.AUTO
+}
+
 /**
  * Toggles Automatic <-> the hostname already saved in [PRIVATE_DNS_SPECIFIER] — this app never
  * invents a hostname itself. Off isn't reachable from here (same reasoning as Battery Charge
@@ -37,14 +44,14 @@ fun currentPrivateDnsHostname(context: Context): String? =
  * Private DNS card, the one place a hostname can be typed.
  */
 fun togglePrivateDnsMode(context: Context): Boolean {
-    val next = if (currentPrivateDnsMode(context) == PrivateDnsMode.AUTO) {
-        if (currentPrivateDnsHostname(context) == null) return false
-        VALUE_HOSTNAME
-    } else {
-        VALUE_AUTO
+    val next = nextPrivateDnsMode(context) ?: return false
+    val value = when (next) {
+        PrivateDnsMode.AUTO -> VALUE_AUTO
+        PrivateDnsMode.HOSTNAME -> VALUE_HOSTNAME
+        PrivateDnsMode.OFF -> return false
     }
     return try {
-        Settings.Global.putString(context.contentResolver, PRIVATE_DNS_MODE, next)
+        Settings.Global.putString(context.contentResolver, PRIVATE_DNS_MODE, value)
         true
     } catch (e: SecurityException) {
         false
