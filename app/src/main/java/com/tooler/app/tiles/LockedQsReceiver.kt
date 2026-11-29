@@ -4,12 +4,17 @@ import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import com.tooler.app.util.StatusBarFlags
 
-/** Reconcile live device state; broadcasts are wake-up signals, not authoritative lock state. */
+/**
+ * Reconciles live device state; broadcasts are only wake-up signals. Registered only while Lock
+ * Quick Settings is on.
+ */
 class LockedQsReceiver : BroadcastReceiver() {
     private var appContext: Context? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -29,6 +34,9 @@ class LockedQsReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        // A late toggle-off can leave a queued broadcast; never re-disable again in that case.
+        if (!isLockedQsEnabled(context)) return
+        // USER_PRESENT is the safety net: unlock always clears the hidden-panel flag.
         reconcile(context)
     }
 
@@ -46,7 +54,45 @@ class LockedQsReceiver : BroadcastReceiver() {
         }
     }
 
-    private companion object {
-        const val KEYGUARD_POLL_MS = 500L
+    companion object {
+        private const val KEYGUARD_POLL_MS = 500L
+
+        // One shared registration decision for every entry point; all calls are on the main thread.
+        private var registeredReceiver: LockedQsReceiver? = null
+
+        /** Registers the screen-event receiver only while the feature is actually enabled. */
+        fun syncRegistration(context: Context) {
+            val app = context.applicationContext
+            if (isLockedQsEnabled(app)) {
+                if (registeredReceiver != null) return
+                val receiver = LockedQsReceiver()
+                val filter = IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_USER_PRESENT)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+                } else {
+                    @Suppress("DEPRECATION")
+                    app.registerReceiver(receiver, filter)
+                }
+                registeredReceiver = receiver
+                // Re-arm only when the device is actually locked; otherwise reconcile clears it.
+                receiver.reconcile(app)
+            } else {
+                unregisterAll(app)
+            }
+        }
+
+        fun onBinderReceived(context: Context) {
+            registeredReceiver?.reconcile(context.applicationContext)
+        }
+
+        fun unregisterAll(context: Context) {
+            val receiver = registeredReceiver ?: return
+            runCatching { context.applicationContext.unregisterReceiver(receiver) }
+            registeredReceiver = null
+        }
     }
 }

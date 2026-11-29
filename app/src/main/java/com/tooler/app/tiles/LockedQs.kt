@@ -37,6 +37,10 @@ fun isLockedQsEnabled(context: Context): Boolean = LockedQsPrefs.read(context)
  */
 fun setLockedQsEnabled(context: Context, enabled: Boolean) {
     LockedQsPrefs.write(context, enabled)
+    // Arm/disarm the screen-event receiver with the toggle. Keeping it registered while off would
+    // wake this process on every screen cycle for no reason. Turning off still restores the panel
+    // immediately via requestRestore() below.
+    LockedQsReceiver.syncRegistration(context)
     if (!enabled) {
         StatusBarFlags.requestRestore(LOCKED_QS_REQUESTER_ID)
     }
