@@ -400,6 +400,15 @@ mirrored to `onSubtitle` — same as aShellYou's `toActiveState()`, so a static 
 subtitle/command for a state it can't reach. Deleting a slot leaves its `<service>` manifest-declared
 but config-less — it just renders grey.
 
+The command inputs in `TileEditorActivity` are `ShellCommandField`s — a state-based `BasicTextField`
+wrapped in `OutlinedTextFieldDefaults.DecorationBox`, not the legacy `value`/`onValueChange`
+`OutlinedTextField` overload. That's deliberate: the state-based field takes a hoisted `ScrollState`,
+so the box grows to four lines, then scrolls its own text (with a thin trailing thumb drawn from
+that scroll state) and keeps the caret scrolled into view, and a drag inside the box scrolls the
+command text instead of the editor `Column` behind it. The legacy overload keeps its scroll state
+private. Token-colour syntax highlighting was dropped in that switch: styling a `TextFieldBuffer`
+needs Compose Foundation 1.9's `addStyle`, and this app's BOM pins Foundation 1.7.6.
+
 State semantics match aShellYou: `isActive` is the stored on/off (toggleable tiles) **or** the fixed
 initial state (static tiles), and the tile paints `Tile.STATE_ACTIVE` whenever it's true regardless
 of toggleable — a static tile set to "on" at creation renders as a filled tile, with no separate

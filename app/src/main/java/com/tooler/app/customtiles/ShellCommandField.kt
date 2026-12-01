@@ -1,130 +1,149 @@
 package com.tooler.app.customtiles
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 
 /**
- * Light shell syntax highlighting for the editor's command field, done as a [VisualTransformation]
- * so the stored value stays plain text. Colors map onto this app's Nord-tinted Material roles.
- * Colors `#` comments, quoted strings, `foo`/`--flag` tokens, and `&&`/`||`/`|`/`;`/redirections.
+ * Command input for the custom-tile editor.
+ *
+ * Built on the state-based [BasicTextField] instead of the legacy `value`/`onValueChange`
+ * `OutlinedTextField` overload so the box can own a real [ScrollState]: it grows to four lines,
+ * scrolls its own text beyond that, and draws a thin [CommandScrollbar] only while there is
+ * something to scroll. The platform drives that scroll state, so a drag inside the box scrolls the
+ * command text rather than the editor Column behind it, and the caret is scrolled back into view
+ * while typing. The [OutlinedTextFieldDefaults.DecorationBox] wrapper only supplies the Material
+ * outline and label, keeping the box visually identical to the other fields on the screen.
  */
-class ShellHighlightingTransformation(
-    private val commentColor: Color,
-    private val stringColor: Color,
-    private val flagColor: Color,
-    private val operatorColor: Color,
-) : VisualTransformation {
-
-    override fun filter(text: AnnotatedString): TransformedText {
-        val builder = AnnotatedString.Builder(text.text)
-        var i = 0
-        val n = text.text.length
-        while (i < n) {
-            val c = text.text[i]
-            when {
-                c == '#' && (i == 0 || text.text[i - 1].isWhitespace()) -> {
-                    var end = i
-                    while (end < n && text.text[end] != '\n') end++
-                    builder.addStyle(SpanStyle(color = commentColor), i, end)
-                    i = end
-                }
-                c == '\'' -> {
-                    var end = i + 1
-                    while (end < n && text.text[end] != '\'') end++
-                    if (end < n) end++
-                    builder.addStyle(SpanStyle(color = stringColor), i, end)
-                    i = end
-                }
-                c == '"' || c == '`' -> {
-                    val quote = c
-                    var end = i + 1
-                    var escaped = false
-                    while (end < n) {
-                        val ch = text.text[end]
-                        if (quote == '"' && ch == '\\' && !escaped) {
-                            escaped = true
-                        } else {
-                            escaped = false
-                            if (ch == quote) {
-                                end++
-                                break
-                            }
-                        }
-                        end++
-                    }
-                    builder.addStyle(SpanStyle(color = stringColor), i, end)
-                    i = end
-                }
-                c.isWhitespace() -> i++
-                c == '&' || c == '|' || c == '<' || c == '>' || c == ';' -> {
-                    var end = i + 1
-                    while (end < n &&
-                        (text.text[end] == '&' || text.text[end] == '|' ||
-                            text.text[end] == '<' || text.text[end] == '>' ||
-                            text.text[end] == ';')
-                    ) end++
-                    builder.addStyle(SpanStyle(color = operatorColor), i, end)
-                    i = end
-                }
-                else -> {
-                    var end = i
-                    while (end < n && !text.text[end].isWhitespace() &&
-                        text.text[end] != '\'' && text.text[end] != '"' && text.text[end] != '`' &&
-                        text.text[end] != '&' && text.text[end] != '|' &&
-                        text.text[end] != '<' && text.text[end] != '>' && text.text[end] != ';'
-                    ) end++
-                    if (end > i && text.text.startsWith("-", i)) {
-                        builder.addStyle(SpanStyle(color = flagColor), i, end)
-                    }
-                    i = end
-                }
-            }
-        }
-        return TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
-    }
-}
-
-/** Wraps [OutlinedTextField] with shell syntax highlighting, keeping the app's rounded corners and
- *  the `TextFieldValue` state that sidesteps the Compose cursor bug. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShellCommandField(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
+    state: TextFieldState,
     label: String,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val transformation = remember(colorScheme) {
-        ShellHighlightingTransformation(
-            commentColor = colorScheme.outline,
-            stringColor = colorScheme.tertiary,
-            flagColor = colorScheme.primary,
-            operatorColor = colorScheme.secondary
+    val textStyle = LocalTextStyle.current.copy(color = colorScheme.onSurfaceVariant)
+    val interactionSource = remember { MutableInteractionSource() }
+    val scrollState = rememberScrollState()
+    val lineLimits = remember {
+        TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 4)
+    }
+    val fieldColors = OutlinedTextFieldDefaults.colors()
+
+    val decorator = remember(state, interactionSource, label, colorScheme, fieldColors) {
+        object : TextFieldDecorator {
+            @Composable
+            override fun Decoration(innerTextField: @Composable () -> Unit) {
+                OutlinedTextFieldDefaults.DecorationBox(
+                    value = state.text.toString(),
+                    innerTextField = {
+                        Box {
+                            // Reserve a narrow gutter on the trailing edge so the scrollbar
+                            // never draws on top of the command text.
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(end = ScrollbarGutter)
+                            ) {
+                                innerTextField()
+                            }
+                            CommandScrollbar(
+                                scrollState = scrollState,
+                                color = colorScheme.outline,
+                                modifier = Modifier.matchParentSize()
+                            )
+                        }
+                    },
+                    enabled = true,
+                    singleLine = false,
+                    visualTransformation = VisualTransformation.None,
+                    interactionSource = interactionSource,
+                    isError = false,
+                    label = { Text(label) },
+                    colors = fieldColors,
+                    container = {
+                        OutlinedTextFieldDefaults.Container(
+                            enabled = true,
+                            isError = false,
+                            interactionSource = interactionSource,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    BasicTextField(
+        state = state,
+        modifier = modifier.fillMaxWidth(),
+        textStyle = textStyle,
+        lineLimits = lineLimits,
+        scrollState = scrollState,
+        interactionSource = interactionSource,
+        cursorBrush = SolidColor(colorScheme.primary),
+        decorator = decorator
+    )
+}
+
+private val ScrollbarGutter = 10.dp
+private val ScrollbarThickness = 3.dp
+private val MinScrollbarThumb = 16.dp
+
+/**
+ * A thin rounded thumb on the trailing edge, drawn only while [scrollState] can move. Both the
+ * thumb size and its position come from the live scroll state, so it tracks text dragged, the
+ * caret moving, and content growing past four lines without any extra bookkeeping.
+ */
+@Composable
+private fun CommandScrollbar(
+    scrollState: ScrollState,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier) {
+        val maxScroll = scrollState.maxValue
+        if (maxScroll <= 0 || size.height <= 0f) return@Canvas
+
+        val viewport = size.height
+        val minThumb = MinScrollbarThumb.toPx().coerceAtMost(viewport)
+        val thumbHeight = (viewport * (viewport / (viewport + maxScroll)))
+            .coerceIn(minThumb, viewport)
+        val scrolledFraction = (scrollState.value.toFloat() / maxScroll).coerceIn(0f, 1f)
+        val thumbTop = (viewport - thumbHeight) * scrolledFraction
+        val thickness = ScrollbarThickness.toPx()
+
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(size.width - thickness, thumbTop),
+            size = Size(thickness, thumbHeight),
+            cornerRadius = CornerRadius(thickness / 2f)
         )
     }
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        shape = RoundedCornerShape(12.dp),
-        maxLines = 4,
-        textStyle = LocalTextStyle.current.copy(color = colorScheme.onSurfaceVariant),
-        visualTransformation = transformation,
-        modifier = modifier.fillMaxWidth()
-    )
 }

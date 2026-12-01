@@ -8,15 +8,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -113,8 +114,10 @@ class TileEditorActivity : ComponentActivity() {
 
 /**
  * The form body: name, on/off-toggle switch, initial state, one or two commands, subtitles, and an
- * icon picker. Fields use [TextFieldValue] (not bare [String]) — the workaround for the AndroidX
- * cursor-movement bug, same reason aShellYou's form does.
+ * icon picker. Short fields use [TextFieldValue] (not bare [String]) — the workaround for the
+ * AndroidX cursor-movement bug, same reason aShellYou's form does. The command fields instead use
+ * a [androidx.compose.foundation.text.input.TextFieldState] so they can own their own scroll state
+ * for the four-line limit, the scrollbar, and keeping the caret in view.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,8 +132,8 @@ private fun TileEditorScreen(
     var nameField by remember(initial) { mutableStateOf(TextFieldValue(initial?.name ?: "")) }
     var isToggleable by remember(initial) { mutableStateOf(initial?.isToggleable ?: false) }
     var initialState by remember(initial) { mutableStateOf(initial?.isActive ?: false) }
-    var onCommand by remember(initial) { mutableStateOf(TextFieldValue(initial?.onCommand ?: "")) }
-    var offCommand by remember(initial) { mutableStateOf(TextFieldValue(initial?.offCommand ?: "")) }
+    val onCommand = rememberTextFieldState(initial?.onCommand ?: "")
+    val offCommand = rememberTextFieldState(initial?.offCommand ?: "")
     var onSubtitle by remember(initial) { mutableStateOf(TextFieldValue(initial?.onSubtitle ?: "On")) }
     var offSubtitle by remember(initial) { mutableStateOf(TextFieldValue(initial?.offSubtitle ?: "Off")) }
     var selectedIcon by remember(initial) { mutableStateOf(initial?.iconId ?: CustomTileIcons.DEFAULT_ID) }
@@ -198,19 +201,16 @@ private fun TileEditorScreen(
 
                 if (isToggleable) {
                     ShellCommandField(
-                        value = onCommand,
-                        onValueChange = { onCommand = it },
+                        state = onCommand,
                         label = "Command to turn ON"
                     )
                     ShellCommandField(
-                        value = offCommand,
-                        onValueChange = { offCommand = it },
+                        state = offCommand,
                         label = "Command to turn OFF"
                     )
                 } else {
                     ShellCommandField(
-                        value = onCommand,
-                        onValueChange = { onCommand = it },
+                        state = onCommand,
                         label = "Command"
                     )
                 }
@@ -283,9 +283,9 @@ private fun TileEditorScreen(
                                     iconId = selectedIcon,
                                     isToggleable = isToggleable,
                                     isActive = initialState,
-                                    onCommand = onCommand.text,
+                                    onCommand = onCommand.text.toString(),
                                     // Static tiles discard the off command, same as aShellYou.
-                                    offCommand = if (isToggleable) offCommand.text else "",
+                                    offCommand = if (isToggleable) offCommand.text.toString() else "",
                                     onSubtitle = onSubtitle.text,
                                     // Static tiles show the on-subtitle either way.
                                     offSubtitle = if (isToggleable) offSubtitle.text else onSubtitle.text,
