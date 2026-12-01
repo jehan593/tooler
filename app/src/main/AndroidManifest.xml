@@ -75,6 +75,7 @@
             android:name=".customtiles.TileEditorActivity"
             android:exported="false"
             android:label="@string/tile_editor_activity_title"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Tooler" />
 
         <activity
