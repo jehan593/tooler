@@ -62,9 +62,6 @@ Requires JDK 17 and the Android SDK. The app runs on Android 9 / API 28+.
 
 The APK lands at `app/build/outputs/apk/debug/app-debug.apk`.
 
-For a minified release APK, run `./gradlew assembleRelease`. The APK lands at
-`app/build/outputs/apk/release/app-release.apk`.
-
 Run local unit tests with `./gradlew testDebugUnitTest`.
 
 ## License
