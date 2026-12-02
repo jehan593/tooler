@@ -30,6 +30,26 @@ jobs:
       # Release (not debug) is what's shipped — it's R8-minified and resource-shrunk, and reuses
       # the same pinned debug.keystore signing key (see app/build.gradle.kts) so in-place updates
       # still work.
+      # Release key lives only in GitHub Secrets; written to git-ignored paths so it never lands in the repo.
+      - name: Restore release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          : "${KEYSTORE_BASE64:?RELEASE_KEYSTORE_BASE64 secret is missing}"
+          : "${STORE_PASSWORD:?RELEASE_STORE_PASSWORD secret is missing}"
+          : "${KEY_ALIAS:?RELEASE_KEY_ALIAS secret is missing}"
+          : "${KEY_PASSWORD:?RELEASE_KEY_PASSWORD secret is missing}"
+          mkdir -p secrets
+          echo "$KEYSTORE_BASE64" | base64 --decode > secrets/release.keystore
+          {
+            echo "storeFile=secrets/release.keystore"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > keystore.properties
       - name: Build release APK
         run: ./gradlew assembleRelease -PappVersionCode=${{ github.run_number }} -PappVersionName=1.0.${{ github.run_number }}
 
@@ -38,6 +58,14 @@ jobs:
       # .../releases/latest/download/app-release.apk stay a fixed, version-less URL that always
       # resolves to the newest build (bookmark/QR code/Obtainium-friendly); the versioned copy is
       # for humans browsing the release page who want the version visible in the filename itself.
+      # Fail loudly rather than publish an APK signed with the public debug key.
+      - name: Verify release is not signed with the debug key
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          if "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -q "CN=Android Debug"; then
+            echo "Release APK is signed with the debug key" >&2
+            exit 1
+          fi
       - name: Add versioned copy of the APK
         run: cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/Tooler-v1.0.${{ github.run_number }}.apk"
 
