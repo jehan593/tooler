@@ -15,13 +15,35 @@ import com.tooler.app.R
  * state (`pinnedShortcuts` is a live read) and to fire `requestPinShortcut`; the picker flow in
  * [LockScreenShortcutActivity] builds the exact same shortcut via [shortcutInfo]/[buildAdaptiveIcon].
  */
-object LockScreenShortcut {
+val LockScreenShortcut = HomeShortcut(
+    "lock_screen_shortcut", R.string.lock_screen_shortcut_label,
+    R.drawable.ic_lock_screen_foreground, LockScreenShortcutActivity::class.java
+)
+val ShellShortcut = HomeShortcut(
+    "shell_shortcut", R.string.shell_label,
+    R.drawable.ic_shell_foreground, com.tooler.app.ShellActivity::class.java, iconVersion = 1
+)
 
-    const val SHORTCUT_ID = "lock_screen_shortcut"
+class HomeShortcut(
+    private val id: String,
+    private val label: Int,
+    private val foreground: Int,
+    private val activity: Class<out android.app.Activity>,
+    private val iconVersion: Int = 0
+) {
+    // Launchers cache the rasterized icon even across app updates.
+    fun refreshPinnedIcon(context: Context) {
+        val manager = context.getSystemService(ShortcutManager::class.java) ?: return
+        val pinned = manager.pinnedShortcuts.firstOrNull { it.id == id } ?: return
+        if ((pinned.extras?.getInt("iconVersion") ?: 0) < iconVersion) {
+            manager.updateShortcuts(listOf(shortcutInfo(context)))
+        }
+    }
+
 
     fun isPinned(context: Context): Boolean {
         val manager = ContextCompat.getSystemService(context, ShortcutManager::class.java) ?: return false
-        return manager.pinnedShortcuts.any { it.id == SHORTCUT_ID }
+        return manager.pinnedShortcuts.any { it.id == id }
     }
 
     /** Whether the launcher supports programmatic pinning at all (requestPinShortcut). */
@@ -39,10 +61,11 @@ object LockScreenShortcut {
     }
 
     fun shortcutInfo(context: Context): ShortcutInfo =
-        ShortcutInfo.Builder(context, SHORTCUT_ID)
-            .setShortLabel(context.getString(R.string.lock_screen_shortcut_label))
+        ShortcutInfo.Builder(context, id)
+            .setExtras(android.os.PersistableBundle().apply { putInt("iconVersion", iconVersion) })
+            .setShortLabel(context.getString(label))
             .setIcon(buildAdaptiveIcon(context))
-            .setIntent(Intent(Intent.ACTION_VIEW, null, context, LockScreenShortcutActivity::class.java))
+            .setIntent(Intent(Intent.ACTION_VIEW, null, context, activity))
             .build()
 
     /** See LockScreenShortcutActivity's doc for why this rasterizes instead of referencing the mipmap:
@@ -52,7 +75,7 @@ object LockScreenShortcut {
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(ContextCompat.getColor(context, R.color.ic_launcher_background))
-        ContextCompat.getDrawable(context, R.drawable.ic_lock_screen_foreground)?.apply {
+        ContextCompat.getDrawable(context, foreground)?.apply {
             setBounds(0, 0, sizePx, sizePx)
             draw(canvas)
         }

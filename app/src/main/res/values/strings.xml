@@ -26,4 +26,5 @@
     <string name="tile_editor_activity_title">Custom tile</string>
     <string name="settings_activity_title">Settings</string>
     <string name="tile_grayscale">Grayscale</string>
+    <string name="shell_label">ADB Shell</string>
 </resources>

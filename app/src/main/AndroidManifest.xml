@@ -79,6 +79,18 @@
             android:theme="@style/Theme.Tooler" />
 
         <activity
+            android:name=".ShellActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize"
+            android:label="@string/shell_label"
+            android:icon="@mipmap/ic_shell_shortcut">
+            <intent-filter>
+                <action android:name="android.intent.action.CREATE_SHORTCUT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="@string/settings_activity_title"

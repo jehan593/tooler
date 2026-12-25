@@ -51,6 +51,7 @@ import com.tooler.app.customtiles.CustomTilePrefs
 import com.tooler.app.customtiles.QsTilesActivity
 import com.tooler.app.customtiles.TileComponentManager
 import com.tooler.app.shortcuts.LockScreenShortcut
+import com.tooler.app.shortcuts.ShellShortcut
 import com.tooler.app.tiles.BatteryChargeTileService
 import com.tooler.app.tiles.ChargingMode
 import com.tooler.app.tiles.KeepAwakeService
@@ -149,6 +150,7 @@ class MainActivity : ComponentActivity() {
                 var lockedQsEnabled by remember { mutableStateOf(isLockedQsEnabled(this)) }
                 var customTileCount by remember { mutableStateOf(CustomTilePrefs.usedCount(this)) }
                 var shortcutPinned by remember { mutableStateOf(LockScreenShortcut.isPinned(this)) }
+                var shellPinned by remember { mutableStateOf(ShellShortcut.isPinned(this)) }
 
                 val scope = rememberCoroutineScope()
 
@@ -303,6 +305,7 @@ class MainActivity : ComponentActivity() {
                     lockedQsEnabled = isLockedQsEnabled(this@MainActivity)
                     customTileCount = CustomTilePrefs.usedCount(this@MainActivity)
                     shortcutPinned = LockScreenShortcut.isPinned(this@MainActivity)
+                    shellPinned = ShellShortcut.isPinned(this@MainActivity)
                     panelState = TilePanelPrefs.statusMap(this@MainActivity, components)
                 }
 
@@ -343,6 +346,14 @@ class MainActivity : ComponentActivity() {
                             TopAppBar(
                                 title = { Text("Tooler") },
                                 actions = {
+                                    IconButton(onClick = {
+                                        startActivity(Intent(this@MainActivity, ShellActivity::class.java))
+                                    }) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_terminal),
+                                            contentDescription = "ADB shell",
+                                        )
+                                    }
                                     IconButton(onClick = {
                                         startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
                                     }) {
@@ -650,6 +661,27 @@ class MainActivity : ComponentActivity() {
                                             // Launcher prompt fires async; assume success so the
                                             // icon doesn't invite a double-add. Re-read on resume.
                                             shortcutPinned = true
+                                        }
+                                    } else null
+                                )
+                            }
+
+                            item {
+                                TileCard(
+                                    title = "ADB Shell",
+                                    iconRes = R.drawable.ic_terminal,
+                                    status = if (shellPinned) "On home screen" else "Not added",
+                                    statusTone = if (shellPinned) StatusTone.SUCCESS else StatusTone.NEUTRAL,
+                                    description = "Open the shell directly from your home screen.",
+                                    addIcon = R.drawable.ic_add,
+                                    addDescription = "Add to home screen",
+                                    added = shellPinned,
+                                    onAdd = if (ShellShortcut.canPrompt(this@MainActivity)) {
+                                        {
+                                            ShellShortcut.promptAdd(this@MainActivity)
+                                            // Launcher prompt fires async; assume success so the
+                                            // icon doesn't invite a double-add. Re-read on resume.
+                                            shellPinned = true
                                         }
                                     } else null
                                 )

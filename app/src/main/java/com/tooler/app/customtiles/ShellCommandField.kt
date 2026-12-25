@@ -29,7 +29,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 
 /**
- * Command input for the custom-tile editor.
+ * Command input shared by the shell and custom-tile editor.
  *
  * Built on the state-based [BasicTextField] instead of the legacy `value`/`onValueChange`
  * `OutlinedTextField` overload so the box can own a real [ScrollState]: it grows to four lines,
@@ -45,9 +45,10 @@ fun ShellCommandField(
     state: TextFieldState,
     label: String,
     modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    textStyle: androidx.compose.ui.text.TextStyle = LocalTextStyle.current,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val textStyle = LocalTextStyle.current.copy(color = colorScheme.onSurfaceVariant)
     val interactionSource = remember { MutableInteractionSource() }
     val scrollState = rememberScrollState()
     val lineLimits = remember {
@@ -55,7 +56,7 @@ fun ShellCommandField(
     }
     val fieldColors = OutlinedTextFieldDefaults.colors()
 
-    val decorator = remember(state, interactionSource, label, colorScheme, fieldColors) {
+    val decorator = remember(state, interactionSource, label, colorScheme, fieldColors, leadingIcon) {
         object : TextFieldDecorator {
             @Composable
             override fun Decoration(innerTextField: @Composable () -> Unit) {
@@ -85,6 +86,7 @@ fun ShellCommandField(
                     interactionSource = interactionSource,
                     isError = false,
                     label = { Text(label) },
+                    leadingIcon = leadingIcon,
                     colors = fieldColors,
                     container = {
                         OutlinedTextFieldDefaults.Container(
@@ -103,7 +105,7 @@ fun ShellCommandField(
     BasicTextField(
         state = state,
         modifier = modifier.fillMaxWidth(),
-        textStyle = textStyle,
+        textStyle = textStyle.copy(color = colorScheme.onSurfaceVariant),
         lineLimits = lineLimits,
         scrollState = scrollState,
         interactionSource = interactionSource,
@@ -122,7 +124,7 @@ private val MinScrollbarThumb = 16.dp
  * caret moving, and content growing past four lines without any extra bookkeeping.
  */
 @Composable
-private fun CommandScrollbar(
+internal fun CommandScrollbar(
     scrollState: ScrollState,
     color: Color,
     modifier: Modifier = Modifier,

@@ -88,6 +88,14 @@ object ShizukuUtils {
         }
     }
 
+    // Merge stderr in the child so both streams arrive in order on one pipe.
+    fun startShell(command: String) = checkNotNull(
+        IShizukuService.Stub.asInterface(binder)?.newProcess(
+            arrayOf("sh", "-c", "exec 2>&1 </dev/null\n" + command.trim().removePrefix("adb shell ")),
+            null, "/"
+        )
+    ) { "Shizuku disconnected" }
+
     /**
      * The outcome of a Shizuku command run. [exitCode] is the child's exit code — 0 means success,
      * mirroring aShellYou's executor — or null when the command couldn't be run at all (Shizuku not
