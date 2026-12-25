@@ -31,8 +31,11 @@ internal object Grayscale {
         }
     }
 
-    fun toggle(context: Context): Boolean {
+    fun toggle(context: Context): Boolean = set(context, !read(context).isGrayscale)
+
+    fun set(context: Context, enabled: Boolean): Boolean {
         val before = read(context)
+        if (before.isGrayscale == enabled) return true
         val prefs = prefs(context)
         val previous = if (prefs.getBoolean("saved", false)) {
             ColorCorrectionState(prefs.getString("enabled", null), prefs.getString("mode", null))

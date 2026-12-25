@@ -74,27 +74,26 @@ fun nextChargingMode(current: ChargingMode): ChargingMode = when (current) {
  * reachable step — from the pre-first-tap default the first tap goes to Adaptive, so the tile never
  * turns optimization off on its own. Returns false if the write throws (permission missing).
  */
-fun advanceChargingMode(context: Context): Boolean {
+fun setChargingMode(context: Context, next: ChargingMode): Boolean {
     val contentResolver: ContentResolver = context.contentResolver
-    val next = nextChargingMode(syncChargingMode(context))
     return try {
         when (next) {
             ChargingMode.ADAPTIVE -> {
-                Settings.Secure.putInt(contentResolver, KEY_CHARGE_OPTIMIZATION, 0)
-                Settings.Secure.putInt(contentResolver, KEY_ADAPTIVE_CHARGING, 1)
+                check(Settings.Secure.putInt(contentResolver, KEY_CHARGE_OPTIMIZATION, 0))
+                check(Settings.Secure.putInt(contentResolver, KEY_ADAPTIVE_CHARGING, 1))
             }
             ChargingMode.LIMIT_80 -> {
-                Settings.Secure.putInt(contentResolver, KEY_ADAPTIVE_CHARGING, 0)
-                Settings.Secure.putInt(contentResolver, KEY_CHARGE_OPTIMIZATION, 1)
+                check(Settings.Secure.putInt(contentResolver, KEY_ADAPTIVE_CHARGING, 0))
+                check(Settings.Secure.putInt(contentResolver, KEY_CHARGE_OPTIMIZATION, 1))
             }
             ChargingMode.OFF -> {
-                Settings.Secure.putInt(contentResolver, KEY_CHARGE_OPTIMIZATION, 0)
-                Settings.Secure.putInt(contentResolver, KEY_ADAPTIVE_CHARGING, 0)
+                check(Settings.Secure.putInt(contentResolver, KEY_CHARGE_OPTIMIZATION, 0))
+                check(Settings.Secure.putInt(contentResolver, KEY_ADAPTIVE_CHARGING, 0))
             }
         }
         ChargingModePrefs.write(context, next)
         true
-    } catch (e: SecurityException) {
+    } catch (e: Exception) {
         false
     }
 }

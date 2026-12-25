@@ -1,38 +1,20 @@
 package com.tooler.app.tiles
 
-import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE
-import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import com.tooler.app.util.ShizukuUtils
 import com.tooler.app.util.isAccessibilityServiceEnabled
 import com.tooler.app.util.setSubtitleCompat
-import java.util.concurrent.Executors
 
 class ScreenshotTileService : BaseTileService() {
     override val observedSettings = listOf(
         Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
         Settings.Secure.getUriFor(Settings.Secure.ACCESSIBILITY_ENABLED),
     )
-
-    private val worker = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
-    @Volatile private var pendingCapture: Runnable? = null
-    @Volatile private var destroyed = false
-
-    override fun onDestroy() {
-        destroyed = true
-        pendingCapture?.let { mainHandler.removeCallbacks(it) }
-        pendingCapture = null
-        worker.shutdownNow()
-        super.onDestroy()
-    }
 
     override fun onClick() {
         super.onClick()
@@ -51,30 +33,13 @@ class ScreenshotTileService : BaseTileService() {
                 refresh()
                 return
             }
-            worker.execute {
-                ShizukuUtils.runCommand("cmd statusbar collapse")
-                scheduleCapture(service)
-            }
-        } else {
-            service.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
-            scheduleCapture(service)
         }
+        service.captureAfterCollapse(needsShellCollapse)
         refresh()
     }
 
     private val needsShellCollapse: Boolean
         get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
-
-    private fun scheduleCapture(service: ScreenshotAccessibilityService) {
-        if (destroyed) return
-        pendingCapture?.let { mainHandler.removeCallbacks(it) }
-        val capture = Runnable {
-            pendingCapture = null
-            if (!destroyed) service.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
-        }
-        pendingCapture = capture
-        mainHandler.postDelayed(capture, SHADE_COLLAPSE_DELAY_MS)
-    }
 
     override fun refresh() {
         // A momentary action — no "on" state, so it stays STATE_INACTIVE even when ready; the
@@ -114,11 +79,5 @@ class ScreenshotTileService : BaseTileService() {
             @Suppress("DEPRECATION")
             startActivityAndCollapse(intent)
         }
-    }
-
-    private companion object {
-        // The shade's collapse runs ~250-300ms, but some OEM skins add a blur transition on top.
-        // 450ms gives margin against that; raise it further if a device still shows a remnant.
-        const val SHADE_COLLAPSE_DELAY_MS = 450L
     }
 }

@@ -6,7 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Build
-import android.service.quicksettings.TileService
+import com.tooler.app.tiles.TileStateCoordinator
 
 /**
  * The system-facing half of creating a custom tile. A tile doesn't exist for System UI until its
@@ -97,10 +97,6 @@ object TileComponentManager {
 
     fun refreshTile(context: Context, slotIndex: Int) {
         if (slotIndex !in tileServices.indices) return
-        try {
-            TileService.requestListeningState(context, componentName(context, slotIndex))
-        } catch (@Suppress("UNUSED_PARAMETER") e: Exception) {
-            // Service not bound yet — the tile picks the config up on its next onStartListening.
-        }
+        TileStateCoordinator.request(context, componentName(context, slotIndex))
     }
 }

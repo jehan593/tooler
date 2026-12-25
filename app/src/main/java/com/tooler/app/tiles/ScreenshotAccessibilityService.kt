@@ -2,9 +2,15 @@ package com.tooler.app.tiles
 
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
-import android.service.quicksettings.TileService
 import android.view.accessibility.AccessibilityEvent
 import com.tooler.app.util.StatusNotifier
+import com.tooler.app.util.ShizukuUtils
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Does nothing with accessibility events or screen content — it exists purely so the Screenshot
@@ -14,6 +20,22 @@ import com.tooler.app.util.StatusNotifier
  * Settings > Accessibility.
  */
 class ScreenshotAccessibilityService : AccessibilityService() {
+
+    private var capture: Job? = null
+
+    // The tile may unbind immediately. The accessibility service owns the delayed action.
+    fun captureAfterCollapse(useShell: Boolean) {
+        capture?.cancel()
+        capture = CoroutineScope(Dispatchers.Main.immediate).launch {
+            if (useShell) {
+                withContext(Dispatchers.IO) { ShizukuUtils.runCommand("cmd statusbar collapse") }
+            } else if (android.os.Build.VERSION.SDK_INT >= 31) {
+                performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+            }
+            delay(450) // Let the shade finish collapsing before capturing.
+            if (instance === this@ScreenshotAccessibilityService) performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -27,6 +49,7 @@ class ScreenshotAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        capture?.cancel()
         instance = null
         requestTileRefresh()
         StatusNotifier.notifyChanged()
@@ -35,7 +58,7 @@ class ScreenshotAccessibilityService : AccessibilityService() {
 
     // Repaints the tile right after the user flips the accessibility toggle in Settings.
     private fun requestTileRefresh() {
-        TileService.requestListeningState(
+        TileStateCoordinator.request(
             applicationContext, ComponentName(applicationContext, ScreenshotTileService::class.java)
         )
     }

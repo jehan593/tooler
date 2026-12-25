@@ -19,12 +19,14 @@ import com.tooler.app.util.hasNotificationPolicyAccess
 import com.tooler.app.util.setSubtitleCompat
 import com.tooler.app.util.StatusNotifier
 
-class VolumeModeTileService : BaseTileService() {
+private val volumeWriter = TileWriter<Int>()
+
+class VolumeModeTileService : SettingTileService<Int>(volumeWriter) {
 
     private var observing = false
     private val modeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            refresh()
+            if (observing && desired == null) refresh()
             StatusNotifier.notifyChanged()
         }
     }
@@ -44,26 +46,22 @@ class VolumeModeTileService : BaseTileService() {
 
     override fun onClick() {
         super.onClick()
-        val current = RingerMode.current(this)
+        val current = desired ?: RingerMode.current(this)
         val next = nextMode(current)
-        val internalPathAvailable = Build.VERSION.SDK_INT >= 35 && ShizukuUtils.isGranted()
+        val involvesMute = next == AudioManager.RINGER_MODE_SILENT || current == AudioManager.RINGER_MODE_SILENT
         // Only the older path needs Do Not Disturb access; don't send users there unnecessarily.
-        if (!internalPathAvailable &&
-            (next == AudioManager.RINGER_MODE_SILENT || current == AudioManager.RINGER_MODE_SILENT) &&
+        if (involvesMute && !(Build.VERSION.SDK_INT >= 35 && ShizukuUtils.isGranted()) &&
             !hasNotificationPolicyAccess(this)
         ) {
             openNotificationPolicySettings()
             return
         }
-        changeSetting(
-            { RingerMode.set(applicationContext, next) != RingerMode.Result.BLOCKED },
-            { success ->
-                if (!success) android.widget.Toast.makeText(
-                    this, "Could not change sound mode", android.widget.Toast.LENGTH_SHORT
-                ).show()
-            },
-            { paint(next) },
-        )
+        val app = applicationContext
+        changeSetting(next) { RingerMode.set(app, it) != RingerMode.Result.BLOCKED }
+    }
+
+    override fun onWriteFailed() {
+        android.widget.Toast.makeText(this, "Could not change sound mode", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun nextMode(current: Int): Int = when (current) {
@@ -84,9 +82,10 @@ class VolumeModeTileService : BaseTileService() {
         }
     }
 
-    override fun refresh() = paint(RingerMode.current(this))
+    override fun refreshActual() = paintTarget(RingerMode.current(this))
 
-    private fun paint(mode: Int) {
+    override fun paintTarget(target: Int) {
+        val mode = target
         qsTile?.apply {
             val (iconRes, label) = when (mode) {
                 AudioManager.RINGER_MODE_VIBRATE -> R.drawable.ic_volume_vibrate to "Vibrate"

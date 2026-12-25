@@ -3,6 +3,7 @@ package com.tooler.app
 import android.app.Application
 import android.os.Handler
 import com.tooler.app.tiles.LockedQsReceiver
+import com.tooler.app.tiles.TileStateCoordinator
 import com.tooler.app.util.ShizukuUtils
 import com.tooler.app.util.StatusBarFlags
 
@@ -24,7 +25,16 @@ class ToolerApp : Application() {
         LockedQsReceiver.syncRegistration(this)
         // A startup clear may fail before Shizuku attaches. Retry only if the receiver is armed.
         rikka.shizuku.Shizuku.addBinderReceivedListenerSticky {
-            Handler(mainLooper).post { LockedQsReceiver.onBinderReceived(this) }
+            Handler(mainLooper).post {
+                LockedQsReceiver.onBinderReceived(this)
+                TileStateCoordinator.shellChanged(this)
+            }
+        }
+        rikka.shizuku.Shizuku.addBinderDeadListener {
+            Handler(mainLooper).post { TileStateCoordinator.shellChanged(this) }
+        }
+        rikka.shizuku.Shizuku.addRequestPermissionResultListener { _, _ ->
+            Handler(mainLooper).post { TileStateCoordinator.shellChanged(this) }
         }
     }
 

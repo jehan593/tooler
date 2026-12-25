@@ -89,9 +89,26 @@ open class TileResponseChecks : Instrumentation() {
             shell("cmd statusbar expand-settings")
             SystemClock.sleep(1200)
             checkCase("Volume manual Normal") { audio.ringerMode = 2; expectTile(volume, "Normal") }
-            checkCase("Volume tap Vibrate") { click(volume); expectTile(volume, "Vibrate"); check(audio.ringerMode == 1) }
-            checkCase("Volume tap Mute") { click(volume); expectTile(volume, "Mute"); check(audio.ringerMode == 0) }
-            checkCase("Volume tap Normal") { click(volume); expectTile(volume, "Normal"); check(audio.ringerMode == 2) }
+            checkCase("Volume tap Vibrate") { click(volume); expectTile(volume, "Vibrate"); awaitState { audio.ringerMode == 1 } }
+            checkCase("Volume tap Mute") { click(volume); expectTile(volume, "Mute"); awaitState { audio.ringerMode == 0 } }
+            checkCase("Volume tap Normal") { click(volume); expectTile(volume, "Normal"); awaitState { audio.ringerMode == 2 } }
+            checkCase("Volume rapid double tap") {
+                click(volume)
+                SystemClock.sleep(100)
+                click(volume)
+                awaitState { audio.ringerMode == AudioManager.RINGER_MODE_SILENT }
+                expectTile(volume, "Mute")
+            }
+            checkCase("Volume rapid triple tap from Mute") {
+                repeat(3) { click(volume); SystemClock.sleep(100) }
+                SystemClock.sleep(500)
+                awaitState { audio.ringerMode == AudioManager.RINGER_MODE_SILENT }
+                expectTile(volume, "Mute")
+            }
+            shell("cmd statusbar collapse")
+            audio.ringerMode = AudioManager.RINGER_MODE_NORMAL
+            shell("cmd statusbar expand-settings")
+            checkCase("Volume external while closed") { expectTile(volume, "Normal") }
             for ((mode, label) in listOf(1 to "Vibrate", 0 to "Mute", 2 to "Normal")) {
                 checkCase("Volume external $label") { audio.ringerMode = mode; expectTile(volume, label) }
             }
@@ -118,6 +135,7 @@ open class TileResponseChecks : Instrumentation() {
             checkCase("DNS external Off") { put("global", "private_dns_mode", "off"); expectTile(dns, "Off") }
             checkCase("DNS tap Automatic") { click(dns); expectTile(dns, "Automatic") }
             checkCase("DNS external hostname") { put("global", "private_dns_mode", "hostname"); expectTile(dns, setting("global", "private_dns_specifier")) }
+            com.tooler.app.customtiles.TileComponentManager.refreshTile(c, 9)
             show(custom)
             checkCase("Custom command on") { click(custom); expectTile(custom, "Test on") }
             checkCase("Custom command off") { click(custom); expectTile(custom, "Test off") }
@@ -131,6 +149,7 @@ open class TileResponseChecks : Instrumentation() {
             originalSettings.forEach { (key, value) -> put(key.first, key.second, value) }
             chargingPrefs.edit().putInt("last_mode", originalCharging).commit()
             if (originalCustom == null) CustomTilePrefs.delete(c, 9) else CustomTilePrefs.save(c, originalCustom)
+            com.tooler.app.customtiles.TileComponentManager.refreshTile(c, 9)
             shell("cmd statusbar set-tiles ${quote(originalTiles)}")
             results += "RESTORED original settings, tile order, and custom slot"
         }

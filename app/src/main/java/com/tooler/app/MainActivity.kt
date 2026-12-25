@@ -7,7 +7,6 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.service.quicksettings.TileService
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -309,14 +308,8 @@ class MainActivity : ComponentActivity() {
                     panelState = TilePanelPrefs.statusMap(this@MainActivity, components)
                 }
 
-                // Flush pending add/remove callbacks, then re-read panel state.
+                // Allow SystemUI to deliver add/remove callbacks before reading membership.
                 val refreshPanelMembership: () -> Unit = {
-                    components.forEach {
-                        try {
-                            TileService.requestListeningState(this@MainActivity, it)
-                        } catch (@Suppress("UNUSED_PARAMETER") e: Exception) {
-                        }
-                    }
                     scope.launch {
                         delay(700)
                         panelState = TilePanelPrefs.statusMap(this@MainActivity, components)

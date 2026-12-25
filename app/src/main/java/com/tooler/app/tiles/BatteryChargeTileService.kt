@@ -11,38 +11,38 @@ import com.tooler.app.R
 import com.tooler.app.util.hasWriteSecureSettings
 import com.tooler.app.util.setSubtitleCompat
 
-/**
- * Toggles Adaptive Charging <-> Limit to 80% — see ChargeOptimization.kt for what that writes and
- * why the tile tracks the last mode it wrote rather than reading it back (a normal app can write
- * but not read these keys). Off is not part of the cycle; it only shows as the pre-first-tap
- * default or when WRITE_SECURE_SETTINGS isn't granted.
- */
-class BatteryChargeTileService : BaseTileService() {
+private val chargeWriter = TileWriter<ChargeTarget>()
+
+// Resolve the tap count against live state on the worker. The preview can be stale before
+// the first shell read, and intermediate targets may have been superseded.
+data class ChargeTarget(val preview: ChargingMode, val taps: Int)
+
+class BatteryChargeTileService : SettingTileService<ChargeTarget>(chargeWriter) {
     override val observedSettings = listOf(
         android.provider.Settings.Secure.getUriFor("adaptive_charging_enabled"),
         android.provider.Settings.Secure.getUriFor("charge_optimization_mode"),
     )
-    private val reader = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var reading = false
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var destroyed = false
 
     override fun onDestroy() {
         destroyed = true
-        reader.shutdown()
         super.onDestroy()
     }
 
     override fun onClick() {
         super.onClick()
         if (hasWriteSecureSettings(this)) {
-            val optimisticMode = nextChargingMode(lastKnownChargingMode(this))
-            changeSetting(
-                { advanceChargingMode(applicationContext) },
-                { success ->
-                    if (!success) android.widget.Toast.makeText(this, "Could not change charging mode", android.widget.Toast.LENGTH_SHORT).show()
-                },
-                { renderChargingMode(optimisticMode) },
-            )
+            val pending = desired
+            val next = nextChargingMode(pending?.preview ?: lastKnownChargingMode(this))
+            val app = applicationContext
+            var initial: ChargingMode? = null
+            changeSetting(ChargeTarget(next, (pending?.taps ?: 0) + 1)) { target ->
+                val start = initial ?: syncChargingMode(app).also { initial = it }
+                val first = nextChargingMode(start)
+                setChargingMode(app, if (target.taps % 2 == 1) first else nextChargingMode(first))
+            }
             return
         } else {
             openAppForSetup()
@@ -62,10 +62,36 @@ class BatteryChargeTileService : BaseTileService() {
         }
     }
 
-    override fun refresh() {
-        reader.execute {
-            syncChargingMode(applicationContext)
-            mainHandler.post { if (!destroyed) renderState() }
+    override fun paintTarget(target: ChargeTarget) = renderChargingMode(target.preview)
+
+    override fun onWriteFailed() {
+        android.widget.Toast.makeText(this, "Could not change charging mode", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private var readAgain = false
+
+    override fun refreshActual() {
+        if (reading) {
+            readAgain = true
+            return
+        }
+        renderState()
+        reading = true
+        val app = applicationContext
+        chargeWriter.runOnWorker {
+            try {
+                runCatching { syncChargingMode(app) }
+            } finally {
+                mainHandler.post {
+                    reading = false
+                    if (!destroyed && desired == null) {
+                        if (readAgain) {
+                            readAgain = false
+                            refresh()
+                        } else renderState()
+                    }
+                }
+            }
         }
     }
 

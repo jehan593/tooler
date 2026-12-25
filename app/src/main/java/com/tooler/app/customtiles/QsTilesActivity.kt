@@ -4,7 +4,6 @@ import android.app.StatusBarManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.service.quicksettings.TileService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
@@ -84,17 +83,8 @@ class QsTilesActivity : ComponentActivity() {
 
                 val scope = rememberCoroutineScope()
 
-                // Flush pending add/remove callbacks, then re-read panel state.
+                // Allow SystemUI to deliver add/remove callbacks before reading membership.
                 val refreshPanelMembership: () -> Unit = {
-                    for (slot in 0 until CUSTOM_TILE_SLOT_COUNT) {
-                        try {
-                            TileService.requestListeningState(
-                                this@QsTilesActivity,
-                                TileComponentManager.componentName(this@QsTilesActivity, slot)
-                            )
-                        } catch (@Suppress("UNUSED_PARAMETER") e: Exception) {
-                        }
-                    }
                     scope.launch {
                         delay(700)
                         panelState = slotPanelStates()

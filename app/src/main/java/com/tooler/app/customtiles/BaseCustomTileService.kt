@@ -4,12 +4,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.annotation.SuppressLint
-import android.content.ComponentName
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
-import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import com.tooler.app.MainActivity
 import com.tooler.app.R
@@ -18,10 +16,7 @@ import com.tooler.app.util.ShizukuUtils
 import com.tooler.app.util.setSubtitleCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -51,19 +46,6 @@ abstract class BaseCustomTileService : BaseTileService() {
     /** Fixed slot index this service instance owns (0-9). */
     abstract val slotIndex: Int
 
-    private var serviceScope: CoroutineScope? = null
-
-    override fun onCreate() {
-        super.onCreate()
-        serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    }
-
-    override fun onDestroy() {
-        serviceScope?.cancel()
-        serviceScope = null
-        super.onDestroy()
-    }
-
     override fun onClick() {
         super.onClick()
 
@@ -72,44 +54,27 @@ abstract class BaseCustomTileService : BaseTileService() {
             openAppForSetup()
             return
         }
-        val scope = serviceScope ?: return
         if (!CustomTileRunner.begin(slotIndex)) return
 
         // Immediate feedback: flip to "Running…" right away instead of after the command finishes.
         paintRunningState()
         val tileName = config.name
 
-        scope.launch(Dispatchers.IO) {
-            var success = false
-            var outcome: ShizukuUtils.CommandOutcome? = null
+        val app = applicationContext
+        commandScope.launch {
             try {
-                val command =
-                    when {
-                        !config.isToggleable || !config.isActive -> config.onCommand
-                        else -> config.offCommand
-                    }
-                outcome = ShizukuUtils.runCommandForOutput(command)
-                success = outcome.exitCode == 0
-            } finally {
-                // Always release the slot, even if the service was destroyed mid-run.
-                CustomTileRunner.end(slotIndex)
-            }
-            // Flip state only on success; NonCancellable so a destroyed service still lands the flip.
-            withContext(NonCancellable) {
-                if (success && config.isToggleable) {
-                    CustomTilePrefs.save(this@BaseCustomTileService, config.copy(isActive = !config.isActive))
-                } else if (!success) {
-                    notifyFailure(tileName, outcome)
+                val command = if (!config.isToggleable || !config.isActive) config.onCommand else config.offCommand
+                val outcome = withContext(Dispatchers.IO) {
+                    runCatching { ShizukuUtils.runCommandForOutput(command) }.getOrNull()
                 }
-            }
-            // Repaint — immediately if alive, otherwise on the next panel open.
-            if (scope.isActive) {
-                scope.launch { refresh() }
-            } else {
-                TileService.requestListeningState(
-                    this@BaseCustomTileService,
-                    ComponentName(this@BaseCustomTileService, javaClass)
-                )
+                if (outcome?.exitCode != 0) {
+                    notifyFailure(tileName, outcome)
+                } else if (config.isToggleable && CustomTilePrefs.load(app, slotIndex) == config) {
+                    CustomTilePrefs.save(app, config.copy(isActive = !config.isActive))
+                }
+            } finally {
+                CustomTileRunner.end(slotIndex)
+                TileComponentManager.refreshTile(app, slotIndex)
             }
         }
     }
@@ -205,6 +170,8 @@ abstract class BaseCustomTileService : BaseTileService() {
     }
 
     companion object {
+        // An active tile can unbind as soon as it publishes the running state.
+        private val commandScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         private const val CHANNEL_ID = "custom_tile_errors"
     }
 }

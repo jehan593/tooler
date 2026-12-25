@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import android.os.PowerManager
-import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import com.tooler.app.R
 import com.tooler.app.util.StatusNotifier
@@ -88,7 +87,7 @@ class KeepAwakeService : Service() {
     }
 
     private fun requestTileRefresh() {
-        TileService.requestListeningState(
+        TileStateCoordinator.request(
             applicationContext, ComponentName(applicationContext, KeepScreenOnTileService::class.java)
         )
     }

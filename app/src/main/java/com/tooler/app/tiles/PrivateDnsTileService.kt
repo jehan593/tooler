@@ -15,13 +15,15 @@ import com.tooler.app.R
 import com.tooler.app.util.hasWriteSecureSettings
 import com.tooler.app.util.setSubtitleCompat
 
+private val dnsWriter = TileWriter<PrivateDnsMode>()
+
 /**
  * Toggles Private DNS Automatic <-> the hostname saved on the device (Off moves to Auto first —
  * see PrivateDns.kt). Unlike Battery Charge Optimization it can read the live mode back. Same
  * WRITE_SECURE_SETTINGS gate as the Battery tile; with no hostname saved to toggle into, tapping
  * opens the app where one can be typed.
  */
-class PrivateDnsTileService : BaseTileService() {
+class PrivateDnsTileService : SettingTileService<PrivateDnsMode>(dnsWriter) {
     override val observedSettings = listOf(
         android.provider.Settings.Global.getUriFor("private_dns_mode"),
         android.provider.Settings.Global.getUriFor("private_dns_specifier"),
@@ -29,7 +31,7 @@ class PrivateDnsTileService : BaseTileService() {
 
     private var privateDnsReceiverRegistered = false
     private val privateDnsReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) { refresh() }
+        override fun onReceive(context: Context, intent: Intent) { if (desired == null) refresh() }
     }
 
     override fun startObserving() {
@@ -48,13 +50,10 @@ class PrivateDnsTileService : BaseTileService() {
     override fun onClick() {
         super.onClick()
         if (hasWriteSecureSettings(this)) {
-            val hostname = currentPrivateDnsHostname(this)
-            val targetMode = nextPrivateDnsMode(this) ?: PrivateDnsMode.AUTO
-            changeSetting(
-                { togglePrivateDnsMode(applicationContext) },
-                { success -> if (!success) openAppForSetup() },
-                { renderPrivateDns(targetMode, hostname) },
-            )
+            val target = nextPrivateDnsMode(desired ?: currentPrivateDnsMode(this), currentPrivateDnsHostname(this))
+                ?: return openAppForSetup()
+            val app = applicationContext
+            changeSetting(target) { setPrivateDnsMode(app, it) }
             return
         } else {
             openAppForSetup()
@@ -74,14 +73,20 @@ class PrivateDnsTileService : BaseTileService() {
         }
     }
 
-    override fun refresh() {
+    override fun onWriteFailed() = openAppForSetup()
+
+    override fun paintTarget(target: PrivateDnsMode) = renderPrivateDns(target, currentPrivateDnsHostname(this))
+
+    override fun refreshActual() {
         val granted = hasWriteSecureSettings(this)
         val mode = if (granted) currentPrivateDnsMode(this) else PrivateDnsMode.OFF
         val hostname = if (granted) currentPrivateDnsHostname(this) else null
         renderPrivateDns(if (granted) mode else null, hostname)
     }
 
-    /** `null` shows the setup-needed state. */
+    private val dnsWriter = TileWriter<PrivateDnsMode>()
+
+/** `null` shows the setup-needed state. */
     private fun renderPrivateDns(mode: PrivateDnsMode?, hostname: String?) {
         qsTile?.apply {
             if (mode == null) {

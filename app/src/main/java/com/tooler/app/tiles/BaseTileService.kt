@@ -4,7 +4,6 @@ import android.content.ComponentName
 import android.service.quicksettings.TileService
 import com.tooler.app.util.StatusNotifier
 import com.tooler.app.util.TilePanelPrefs
-import com.tooler.app.util.setSubtitleCompat
 
 /**
  * Shared base for every QS tile: repaints from live state on `onStartListening()` and tracks panel
@@ -14,49 +13,22 @@ import com.tooler.app.util.setSubtitleCompat
 abstract class BaseTileService : TileService() {
 
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private var settingsWorker: java.util.concurrent.ExecutorService? = null
-    private var settingChangePending = false
-    private var destroyed = false
     protected open val observedSettings: List<android.net.Uri> = emptyList()
     private var settingsObserved = false
     private val settingsObserver = object : android.database.ContentObserver(mainHandler) {
-        override fun onChange(selfChange: Boolean) { if (!settingChangePending) refresh() }
+        override fun onChange(selfChange: Boolean) {
+            // Several settings (notably color correction) change multiple keys together.
+            mainHandler.removeCallbacks(refreshSettings)
+            if (settingsObserved) mainHandler.post(refreshSettings)
+        }
     }
+
+    private val refreshSettings = Runnable { if (settingsObserved) refresh() }
 
     private fun stopSettingsObserver() {
+        mainHandler.removeCallbacks(refreshSettings)
         if (settingsObserved) contentResolver.unregisterContentObserver(settingsObserver)
         settingsObserved = false
-    }
-
-    /** Runs a settings write off the main thread; [optimistic] paints the intended state immediately. */
-    protected fun changeSetting(
-        action: () -> Boolean,
-        completed: (Boolean) -> Unit,
-        optimistic: (() -> Unit)? = null,
-    ) {
-        if (settingChangePending) return
-        settingChangePending = true
-        if (optimistic != null) {
-            optimistic()
-        } else {
-            qsTile?.apply {
-                setSubtitleCompat("Updating…")
-                updateTile()
-            }
-        }
-        val worker = settingsWorker ?: java.util.concurrent.Executors.newSingleThreadExecutor()
-            .also { settingsWorker = it }
-        worker.execute {
-            val success = runCatching(action).getOrDefault(false)
-            mainHandler.post {
-                settingChangePending = false
-                StatusNotifier.notifyChanged()
-                if (!destroyed) {
-                    completed(success)
-                    refresh()
-                }
-            }
-        }
     }
 
     /** Repaints this tile from live state. */
@@ -69,6 +41,7 @@ abstract class BaseTileService : TileService() {
             observedSettings.forEach { contentResolver.registerContentObserver(it, false, settingsObserver) }
             settingsObserved = true
         }
+        TileStateCoordinator.listening(this, true)
         startObserving()
         refresh()
     }
@@ -77,14 +50,14 @@ abstract class BaseTileService : TileService() {
     protected open fun stopObserving() {}
 
     override fun onStopListening() {
+        TileStateCoordinator.listening(this, false)
         stopSettingsObserver()
         stopObserving()
         super.onStopListening()
     }
 
     override fun onDestroy() {
-        destroyed = true
-        settingsWorker?.shutdown()
+        TileStateCoordinator.listening(this, false)
         stopSettingsObserver()
         stopObserving()
         super.onDestroy()
