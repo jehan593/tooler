@@ -91,7 +91,7 @@ object ShizukuUtils {
     // Merge stderr in the child so both streams arrive in order on one pipe.
     fun startShell(command: String) = checkNotNull(
         IShizukuService.Stub.asInterface(binder)?.newProcess(
-            arrayOf("sh", "-c", "exec 2>&1 </dev/null\n" + command.trim().removePrefix("adb shell ")),
+            arrayOf("sh", "-c", "exec 2>&1 </dev/null\n" + normalizeShellCommand(command)),
             null, "/"
         )
     ) { "Shizuku disconnected" }
@@ -111,7 +111,7 @@ object ShizukuUtils {
      * an adb-style command verbatim.
      */
     fun runCommandForOutput(command: String): CommandOutcome {
-        val cleanCommand = command.trim().removePrefix("adb ").removePrefix("shell ")
+        val cleanCommand = normalizeShellCommand(command, legacyTile = true)
         if (!isBinderAlive || !isGranted()) return CommandOutcome(null, "")
         val process = try {
             IShizukuService.Stub.asInterface(binder)
